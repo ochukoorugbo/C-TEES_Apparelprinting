@@ -26,10 +26,12 @@
 .nav-wrap { display: flex; align-items: center; justify-content: space-between; }
 .brand { border: 0; background: none; display: inline-flex; align-items: center; gap: 11px; color: var(--navy); font-size: 15px; font-weight: 800; letter-spacing: .14em; }
 .brand-mark { width: 32px; height: 32px; border-radius: 50% 50% 45% 55%; display: grid; place-items: center; background: var(--navy); color: white; letter-spacing: 0; font-weight: 800; }
-.nav-links { display: flex; align-items: center; gap: 34px; }
+.nav-links { display: flex; align-items: center; gap: 34px; position: relative; }
 .nav-links > button:not(.btn) { border: 0; background: none; color: #4c545e; font-size: 14px; font-weight: 600; padding: 27px 0; position: relative; }
 .nav-links > button.active:not(.btn) { color: var(--navy); }
-.nav-links > button.active:not(.btn)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 18px; height: 2px; background: var(--orange); }
+.nav-underline { position: absolute; left: 0; bottom: 18px; height: 2px; border-radius: 2px; background: var(--orange); pointer-events: none; }
+.nav-underline.ready { transition: transform .35s cubic-bezier(.2,.8,.2,1), width .35s cubic-bezier(.2,.8,.2,1), opacity .2s ease; }
+@media (prefers-reduced-motion: reduce) { .nav-underline.ready { transition: opacity .2s ease; } }
 .cart-button, .theme-button { width: 42px; height: 42px; flex: 0 0 42px; padding: 0; border: 0; color: #f28c28; background: #f2ebdd; display: flex; align-items: center; justify-content: center; position: relative; border-radius: 50%; transition: .2s ease; }
 .cart-button { width: 52px; flex-basis: 52px; }
 .theme-button { width: 52px; height: 52px; flex-basis: 52px; }
@@ -627,7 +629,7 @@ html[data-theme="dark"] a:focus-visible { outline: 3px solid #f28c28; outline-of
   .nav-links { display: none; position: absolute; top: 77px; left: 0; right: 0; padding: 20px; background: white; border-bottom: 1px solid var(--border); flex-direction: column; align-items: stretch; gap: 0; }
   .nav-links.open { display: flex; }
   .nav-links > button:not(.btn) { padding: 14px; text-align: left; }
-  .nav-links > button.active:not(.btn)::after { display: none; }
+  .nav-underline { display: none; }
   .cart-button, .theme-button { margin: 8px 14px; }
   .cart-button > span { right: -4px; top: -3px; }
   .menu-btn { display: block; width: 42px; height: 42px; }
