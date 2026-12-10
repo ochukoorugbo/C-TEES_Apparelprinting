@@ -1,0 +1,34 @@
+<script lang="ts">
+  export type IconName = 'arrow' | 'check' | 'upload' | 'menu' | 'close' | 'plus' | 'trash' | 'star' | 'cart' | 'sun' | 'moon' | 'eye' | 'eye-off'
+  let { name }: { name: IconName } = $props()
+</script>
+
+<svg viewBox="0 0 24 24" aria-hidden="true">
+  {#if name === 'arrow'}
+    <path d="M5 12h14m-5-5 5 5-5 5" />
+  {:else if name === 'check'}
+    <path d="m5 12 4 4L19 6" />
+  {:else if name === 'upload'}
+    <path d="M12 16V4m0 0L7 9m5-5 5 5M5 19h14" />
+  {:else if name === 'menu'}
+    <path d="M4 7h16M4 12h16M4 17h16" />
+  {:else if name === 'close'}
+    <path d="m6 6 12 12M18 6 6 18" />
+  {:else if name === 'plus'}
+    <path d="M12 5v14M5 12h14" />
+  {:else if name === 'trash'}
+    <path d="M5 7h14m-9 4v5m4-5v5M9 7l1-2h4l1 2m2 0-1 12H8L7 7" />
+  {:else if name === 'star'}
+    <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" />
+  {:else if name === 'cart'}
+    <path d="M3 4h2l1.7 10.2a2 2 0 0 0 2 1.7h7.9a2 2 0 0 0 1.9-1.4L21 7H6" /><path d="M9 20h.01M17 20h.01" />
+  {:else if name === 'sun'}
+    <circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  {:else if name === 'moon'}
+    <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z" />
+  {:else if name === 'eye'}
+    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
+  {:else if name === 'eye-off'}
+    <path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+  {/if}
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The header's .brand-mark: navy blob (border-radius 50% 50% 45% 55%) with a white "C". -->
+  <path fill="#142b49" d="M15.24 0H16.76A15.24 15.24 0 0 1 32 15.24V18.29A13.71 13.71 0 0 1 18.29 32H16.76A16.76 16.76 0 0 1 0 15.24A15.24 15.24 0 0 1 15.24 0Z"/>
+  <path fill="none" stroke="#fff" stroke-width="3.4" d="M20.6 11.6A6.4 6.4 0 1 0 20.6 20.4"/>
+</svg>

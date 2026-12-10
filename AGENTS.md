@@ -1,43 +1,45 @@
-# figma-make-app
+# C-TEES
 
-React + Vite + Tailwind CSS project running inside Figma Make.
+SvelteKit 3 + Svelte 5 + Tailwind CSS v4 storefront for custom-printed apparel.
 
 ## Development Server
 
-A Vite development server is **already running** on `$PORT` (default 8443). You don't need to start it manually.
-
-- Preview URL: The user can access the running app through the preview panel
-- Hot reload: Changes to source files are reflected immediately
+Copy `.env.example` to `.env` and fill in the Supabase keys, then `pnpm install` and `pnpm dev`. Requires Node 22+ and pnpm 10. Setup steps are in `README.md`.
 
 ## Project Structure
 
-This is the canonical project structure. Start with task-relevant files below. Only follow imports or inspect other files when required, when a documented path is missing, or when the repository contradicts this guide.
+- `src/app.html` - HTML shell (title, meta tags, pre-paint theme script)
+- `src/app.css` - Global CSS and Tailwind CSS v4 import, loaded by `src/routes/+layout.svelte`
+- `src/routes/` - One folder per page: `/`, `/products`, `/about`, `/contact`, `/cart`, `/admin`
+- `src/routes/+layout.ts` - `ssr = false`: pages render in the browser (cart and theme live in localStorage); server loads, actions and endpoints still run on the server
+- `src/routes/api/uploads`, `src/routes/api/orders` - Artwork upload and order submission endpoints
+- `src/routes/admin/` - Admin dashboard, sign-in (`login/`), profile (`profile/`, required once before the dashboard) and artwork downloads (`files/`)
+- `src/hooks.server.ts` - Per-request Supabase client carrying the admin's auth cookies
+- `src/env.ts` - Server-only environment variables (`$app/env/private`)
+- `src/lib/server/` - Server-only code: Supabase client, products, orders, admin checks, contact emails (Resend)
+- `src/lib/data.ts` - Shared types and pricing helpers (used by both browser and server)
+- `supabase/migrations/` - Database schema, storage bucket and starting catalogue
+- `src/lib/cart.svelte.ts` - Shared cart state, persisted to localStorage
+- `src/lib/nav.ts` - `go()` navigation helper and page detection
+- `src/lib/components/` - Header, Footer, Configurator (4-step order flow) and smaller UI pieces
+- `src/lib/assets/` - Images imported by components (hashed at build)
+- `static/` - Files served as-is, e.g. `/assets/*.jpg`, `favicon.png`
+- `vite.config.ts` - Vite config; SvelteKit options (adapter, paths) are passed to the `sveltekit(...)` plugin here. There is no `svelte.config.js` in SvelteKit 3.
 
-- `src/main.tsx` - React entrypoint; imports `src/index.css` and mounts `src/App.tsx` into the `#root` element
-- `src/App.tsx` - Primary application component and the usual starting point for UI work
-- `src/index.css` - Global CSS entrypoint and Tailwind CSS v4 import
-- `index.html` - Vite HTML shell containing the `#root` element and loading `src/main.tsx`
-- `package.json` - Project dependencies and the Vite build, development, preview, and formatting scripts
-- `vite.config.ts` - Vite configuration with React, Tailwind CSS v4, and Figma Make plugins plus the `@` alias for `src`
-- `.mise.toml` - Toolchain versions for Node.js and pnpm
+## Conventions
 
-## Dependencies
-
-- Runtime: React 19 and React DOM 19
-- Styling: Tailwind CSS v4 with the `@tailwindcss/vite` plugin
-- Build tooling: Vite 8, TypeScript 5.7, and `@vitejs/plugin-react`
-- Formatting: oxfmt
+- Import from `src/lib` with the `#lib/*` subpath import (declared in `package.json`), including the file extension for TS modules: `import { money } from '#lib/data.ts'`.
+- Use Svelte 5 runes (`$state`, `$derived`, `$props`, `$effect`) and snippets, not legacy `export let` or stores.
+- Supabase is only used on the server, with the secret key (bypasses RLS). Never import `#lib/server/*` or `$app/env/private` from browser code. Every admin load, action and endpoint must call `requireAdmin(event)` itself.
+- The server re-prices orders from the database; never trust prices or product details sent by the browser.
+- `pnpm build` writes a Node server to `build/` (adapter-node); run it with `node build`. The Supabase variables must be set at build time and at run time.
+- `pnpm check` runs svelte-check; `pnpm format` runs Prettier with the Svelte plugin.
 
 ## Styling
 
-This project uses **Tailwind CSS v4** through the `@tailwindcss/vite` plugin configured in `vite.config.ts`. `src/index.css` imports Tailwind with `@import 'tailwindcss';`. Use Tailwind utility classes directly in JSX and put global CSS or Tailwind v4 theme customization in `src/index.css`. This scaffold does not need a Tailwind config file or PostCSS config.
-
-`src/main.tsx` imports `src/index.css`, so global font wiring belongs in `src/index.css`. Keep CSS `@import` statements first, then add any `@font-face` rules and font-family defaults there.
-
-Tailwind emits utility classes in `@layer utilities`, and CSS outside any cascade layer overrides every layer regardless of specificity. Put global element styles, such as resets and defaults for `body`, headings, `button`, or `input`, inside `@layer base { ... }` so utility classes on those elements still apply. Tailwind's Preflight already applies `box-sizing: border-box`, removes default margins, and sets `font: inherit` on form controls, so do not repeat those rules.
+Tailwind CSS v4 through `@tailwindcss/vite`; no Tailwind or PostCSS config file. Most styling is plain CSS classes in `src/app.css`. Put global element styles inside `@layer base { ... }` so utility classes still win. Dark mode is `html[data-theme="dark"]`.
 
 ## Code quality
 
-- Use double quotes for strings containing apostrophes (`"We're here to help"`), or escape them in single-quoted strings. An unescaped apostrophe in a single-quoted string breaks the build.
-- Ensure JSX tags are closed and braces are balanced.
-- Export components as default exports.
+- Use double quotes for strings containing apostrophes, or escape them.
+- Run `pnpm check` and `pnpm build` before handing work back.

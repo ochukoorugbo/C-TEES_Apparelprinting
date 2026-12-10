@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>C-TEES</title>
+    <meta name="description" content="Customize and order printed T-shirts, polos, and caps with transparent Naira pricing, design support, and convenient order submission for individuals and organizations." />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta property="og:title" content="C-TEES" />
+    <meta property="og:description" content="Customize and order printed T-shirts, polos, and caps with transparent Naira pricing, design support, and convenient order submission for individuals and organizations." />
+    <link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="%sveltekit.assets%/favicon.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="%sveltekit.assets%/favicon.png" />
+    <script>
+      // Apply the saved theme before first paint to avoid a light-mode flash.
+      document.documentElement.dataset.theme = localStorage.getItem('c-tees-theme') === 'dark' ? 'dark' : 'light'
+    </script>
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="hover">
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>
