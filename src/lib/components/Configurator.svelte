@@ -88,12 +88,22 @@
       chosen.map(async (file) => {
         try {
           if (file.size > maxArtworkBytes) throw new Error(`${file.name} is larger than 15 MB.`)
-          const body = new FormData()
-          body.append('file', file)
-          const response = await fetch('/api/uploads', { method: 'POST', body })
+          // 1. Ask the server for a one-time upload link (it checks the name and size).
+          const response = await fetch('/api/uploads', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: file.name, size: file.size }),
+          })
           const result = await response.json()
           if (!response.ok) throw new Error(`${file.name}: ${result.message ?? 'upload failed.'}`)
-          update({ files: [...item.files, result] })
+          // 2. Send the file straight to storage, without going through the server.
+          const upload = await fetch(result.uploadUrl, {
+            method: 'PUT',
+            headers: { 'content-type': result.contentType, 'x-upsert': 'false' },
+            body: file,
+          })
+          if (!upload.ok) throw new Error(`${file.name}: upload failed. Please try again.`)
+          update({ files: [...item.files, { name: result.name, path: result.path }] })
         } catch (err) {
           errors = [...errors, err instanceof Error ? err.message : `${file.name}: upload failed.`]
         } finally {

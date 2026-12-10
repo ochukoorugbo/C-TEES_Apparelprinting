@@ -46,14 +46,13 @@ Each message sends two emails, both styled like the site (templates in `src/lib/
 
 Each visitor can send 5 messages per 10 minutes. Without `RESEND_API_KEY` and `CONTACT_TO_EMAIL` the site still runs, but the contact form tells visitors to use email or WhatsApp instead.
 
-## Production
+## Production (Netlify)
 
-```sh
-pnpm build
-node build
-```
+The site is deployed on Netlify with `@sveltejs/adapter-netlify`: pages are static files and the server code (products, orders, uploads, admin, contact form) runs as Netlify Functions. Build settings are in `netlify.toml` (`pnpm build`, publishing `build/`), so the dashboard's build settings don't matter. Pushing to `main` deploys.
 
-`pnpm build` writes a Node server to `build/`. Set the three Supabase variables (and the Resend ones above) wherever you build and run it, and set `ORIGIN` to the site's public URL (e.g. `ORIGIN=https://c-tees.ng`). Without it, form submissions are rejected. Also set `BODY_SIZE_LIMIT=16M`: the Node server rejects requests over 512 KB by default, which would block artwork uploads (up to 15 MB) and product photos (up to 5 MB). To deploy to Vercel, Netlify or Cloudflare instead, swap `@sveltejs/adapter-node` in `vite.config.ts` for that platform's adapter.
+Customer artwork (up to 15 MB) is uploaded by the browser straight to Supabase Storage using a one-time signed URL, because Netlify Functions accept at most about 6 MB per request. Product photos are cropped to well under 1 MB before upload, so they go through the server.
+
+The contact form's limit of 5 messages per visitor per 10 minutes is counted per function instance, so on Netlify it is approximate; the hidden spam-trap field still applies to every message.
 
 ## Deployment checklist
 
@@ -87,7 +86,7 @@ supabase db push
 
 If some migrations were already run by hand in the SQL Editor, mark them as applied first so `db push` skips them, e.g. `supabase migration repair --status applied 20261210000000`.
 
-### Server environment variables
+### Netlify environment variables
 
 | Variable | Value |
 |---|---|
@@ -97,10 +96,8 @@ If some migrations were already run by hand in the SQL Editor, mark them as appl
 | `RESEND_API_KEY` | Resend API key |
 | `CONTACT_TO_EMAIL` | Inbox that receives contact form messages |
 | `CONTACT_FROM_EMAIL` | Leave empty until the domain is verified in Resend; setting it turns on the visitor confirmation email |
-| `ORIGIN` | The site's public URL, e.g. `https://c-tees.ng` (forms are rejected without it) |
-| `BODY_SIZE_LIMIT` | `16M` (uploads over 512 KB fail without it) |
 
-The Supabase variables must be set both when building (`pnpm build`) and when running (`node build`).
+Set these in Netlify under **Site configuration → Environment variables**, with scopes covering both **Builds** and **Functions**: the build checks the Supabase variables are present, and the functions read them at run time. Redeploy after changing them (**Deploys → Trigger deploy**).
 
 ### Before launch
 

@@ -11,3 +11,6 @@ vite.config.*.timestamp-*
 *-debug.log*
 logs/
 *.log
+
+# Netlify build output and local CLI state
+.netlify/

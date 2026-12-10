@@ -9,7 +9,7 @@ import {
   type UploadedFile,
 } from '#lib/data.ts'
 import { activeProductsById } from './products.ts'
-import { db } from './supabase.ts'
+import { ARTWORK_BUCKET, db } from './supabase.ts'
 
 /** What the browser sends. Prices and product details are never taken from here. */
 export type OrderRequest = {
@@ -95,6 +95,10 @@ async function validateItems(input: OrderRequest['items'] | undefined): Promise<
 export async function createOrder(request: OrderRequest): Promise<{ reference: string; total: number }> {
   const customer = validateCustomer(request?.customer)
   const items = await validateItems(request?.items)
+  // Files are uploaded by the browser straight to storage, so make sure each one really arrived.
+  const paths = items.flatMap((item) => item.files.map((f) => f.path))
+  const found = await Promise.all(paths.map((path) => db.storage.from(ARTWORK_BUCKET).exists(path)))
+  if (found.some((r) => !r.data)) throw new OrderError('One of your artwork files didn’t finish uploading. Please remove it and upload it again.')
   const totals = orderPricing(items)
   const rounded = Object.fromEntries(Object.entries(totals).map(([k, v]) => [k, Math.round(v)])) as typeof totals
 

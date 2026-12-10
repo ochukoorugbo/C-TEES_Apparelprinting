@@ -12,23 +12,29 @@ const contentTypes: Record<string, string> = {
 }
 
 /**
- * Stores one artwork file under pending/<uuid>/ and returns its path. The path is attached
- * to an order when the order is submitted; files are uploaded straight away so they survive
- * the customer leaving the configurator to add another product.
+ * Starts an artwork upload: checks the file's name and size, then returns a one-time signed URL
+ * the browser uploads the file to directly. Files never pass through the server, which matters on
+ * Netlify (functions accept at most ~6 MB per request; artwork can be 15 MB). The bucket itself
+ * enforces the 15 MB limit and the allowed file types.
+ *
+ * Files go to pending/<uuid>/ and are attached to an order when it is submitted (the order checks
+ * that each file really was uploaded). Uploading straight away means files survive the customer
+ * leaving the configurator to add another product.
  */
 export const POST: RequestHandler = async ({ request }) => {
-  const form = await request.formData().catch(() => error(400, 'Expected a file upload.'))
-  const file = form.get('file')
-  if (!(file instanceof File) || file.size === 0) error(400, 'No file received.')
-  if (file.size > maxArtworkBytes) error(413, 'Files must be 15 MB or smaller.')
+  const body = await request.json().catch(() => null)
+  const name = typeof body?.name === 'string' ? body.name : ''
+  const size = Number(body?.size)
+  if (!name || !Number.isFinite(size) || size <= 0) error(400, 'No file received.')
+  if (size > maxArtworkBytes) error(413, 'Files must be 15 MB or smaller.')
 
-  const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
+  const extension = name.slice(name.lastIndexOf('.')).toLowerCase()
   if (!artworkExtensions.includes(extension)) error(415, 'Upload a PNG, JPG, JPEG, PDF or SVG file.')
 
-  const safeName = file.name.replace(/[^\w.\- ]+/g, '_').slice(-120)
+  const safeName = name.replace(/[^\w.\- ]+/g, '_').slice(-120)
   const path = `pending/${crypto.randomUUID()}/${safeName}`
-  const { error: uploadError } = await db.storage.from(ARTWORK_BUCKET).upload(path, file, { contentType: contentTypes[extension] })
-  if (uploadError) error(500, `Upload failed: ${uploadError.message}`)
+  const { data, error: signError } = await db.storage.from(ARTWORK_BUCKET).createSignedUploadUrl(path)
+  if (signError || !data) error(500, 'Could not start the upload. Please try again.')
 
-  return json({ name: file.name, path })
+  return json({ name, path, uploadUrl: data.signedUrl, contentType: contentTypes[extension] })
 }

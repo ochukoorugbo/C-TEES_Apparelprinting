@@ -1,0 +1,9 @@
+# Netlify build settings (these override the dashboard). Environment variables are set in
+# the Netlify dashboard: Site configuration → Environment variables (see README).
+[build]
+  command = "pnpm build"
+  publish = "build"
+
+[build.environment]
+  NODE_VERSION = "22"
+  PNPM_VERSION = "10.34.3"

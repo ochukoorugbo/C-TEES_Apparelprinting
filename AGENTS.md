@@ -24,6 +24,7 @@ Copy `.env.example` to `.env` and fill in the Supabase keys, then `pnpm install`
 - `src/lib/components/` - Header, Footer, Configurator (4-step order flow) and smaller UI pieces
 - `src/lib/assets/` - Images imported by components (hashed at build)
 - `static/` - Files served as-is, e.g. `/assets/*.jpg`, `favicon.png`
+- `netlify.toml` - Netlify build settings
 - `vite.config.ts` - Vite config; SvelteKit options (adapter, paths) are passed to the `sveltekit(...)` plugin here. There is no `svelte.config.js` in SvelteKit 3.
 
 ## Conventions
@@ -32,7 +33,7 @@ Copy `.env.example` to `.env` and fill in the Supabase keys, then `pnpm install`
 - Use Svelte 5 runes (`$state`, `$derived`, `$props`, `$effect`) and snippets, not legacy `export let` or stores.
 - Supabase is only used on the server, with the secret key (bypasses RLS). Never import `#lib/server/*` or `$app/env/private` from browser code. Every admin load, action and endpoint must call `requireAdmin(event)` itself.
 - The server re-prices orders from the database; never trust prices or product details sent by the browser.
-- `pnpm build` writes a Node server to `build/` (adapter-node); run it with `node build`. The Supabase variables must be set at build time and at run time.
+- Deployed on Netlify (`@sveltejs/adapter-netlify`, settings in `netlify.toml`): server routes run as Netlify Functions, which accept at most ~6 MB per request. Large uploads (artwork) go from the browser straight to Supabase Storage with signed upload URLs; don't send big files through server routes. The Supabase variables must be set at build time and at run time.
 - `pnpm check` runs svelte-check; `pnpm format` runs Prettier with the Svelte plugin.
 
 ## Styling
