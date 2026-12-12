@@ -48,7 +48,9 @@ Each visitor can send 5 messages per 10 minutes. Without `RESEND_API_KEY` and `C
 
 ## Production (Netlify)
 
-The site is deployed on Netlify with `@sveltejs/adapter-netlify`: pages are static files and the server code (products, orders, uploads, admin, contact form) runs as Netlify Functions. Build settings are in `netlify.toml` (`pnpm build`, publishing `build/`), so the dashboard's build settings don't matter. Pushing to `main` deploys.
+The site is deployed on Netlify with `@sveltejs/adapter-netlify`: pages are static files and the server code (products, orders, uploads, admin, contact form) runs as Netlify Functions. Build settings are in `netlify.toml` (`pnpm build`, publishing `build/`), so the dashboard's build settings don't matter.
+
+Every push to `main` triggers a new Netlify deploy.
 
 Customer artwork (up to 15 MB) is uploaded by the browser straight to Supabase Storage using a one-time signed URL, because Netlify Functions accept at most about 6 MB per request. Product photos are cropped to well under 1 MB before upload, so they go through the server.
 
