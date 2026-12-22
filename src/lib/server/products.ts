@@ -1,4 +1,4 @@
-import { categories, maxProductImageBytes, printMethods, productImageTypes, type AdminProduct, type Category, type Product } from '#lib/data.ts'
+import { maxProductImageBytes, printMethods, productImageTypes, type AdminProduct, type Category, type Product } from '#lib/data.ts'
 import { db, PRODUCT_IMAGES_BUCKET } from './supabase.ts'
 
 type ProductRow = {
@@ -58,7 +58,7 @@ export function parseProductForm(form: FormData): { product: ProductInput; image
   const image = file instanceof File && file.size > 0 ? file : null
 
   if (name.length < 2 || name.length > 80) throw new ProductError('Enter a product name (2–80 characters).')
-  if (!categories.includes(category)) throw new ProductError('Choose a category.')
+  if (!category || category.length > 40) throw new ProductError('Choose a category.')
   if (description.length > 300) throw new ProductError('Keep the description under 300 characters.')
   if (!Number.isInteger(price) || price < 0 || price > 10_000_000) throw new ProductError('Enter the price per piece in whole naira.')
   if (
@@ -124,6 +124,11 @@ async function removeImage(url: string) {
   if (at >= 0) await db.storage.from(PRODUCT_IMAGES_BUCKET).remove([decodeURIComponent(url.slice(at + marker.length))])
 }
 
+/** A database error as a message for the admin where we know what went wrong. */
+const productSaveError = (error: { code?: string; message: string }) =>
+  // 23503: foreign key violation, i.e. the category was deleted meanwhile.
+  error.code === '23503' ? new ProductError('That category no longer exists. Choose another.') : new Error(error.message)
+
 /** Creates a product (when `id` is null) or updates one; uploads the new photo if given. */
 export async function saveProduct({ product, image }: { product: ProductInput; image: File | null }) {
   const { id: existingId, image: _, ...fields } = product
@@ -134,7 +139,7 @@ export async function saveProduct({ product, image }: { product: ProductInput; i
     const update: Record<string, unknown> = { ...fields }
     if (image) update.image = await uploadImage(existingId, image)
     const { error: updateError } = await db.from('products').update(update).eq('id', existingId)
-    if (updateError) throw new Error(updateError.message)
+    if (updateError) throw productSaveError(updateError)
     if (image) await removeImage(current.image)
     return existingId
   }
@@ -146,7 +151,7 @@ export async function saveProduct({ product, image }: { product: ProductInput; i
   const { error } = await db.from('products').insert({ id, ...fields, image: imageUrl, sort_order: (last?.sort_order ?? 0) + 1 })
   if (error) {
     await removeImage(imageUrl)
-    throw new Error(error.message)
+    throw productSaveError(error)
   }
   return id
 }

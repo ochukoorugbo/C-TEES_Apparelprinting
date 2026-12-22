@@ -22,6 +22,7 @@
     ['products', 'Products'],
     ['about', 'About Us'],
     ['contact', 'Contact Us'],
+    ['track', 'Track Order'],
   ]
   // One underline that slides to the active link (instead of a separate underline per link).
   let navEl = $state<HTMLElement>()

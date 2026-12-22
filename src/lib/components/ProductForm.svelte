@@ -1,11 +1,11 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
-  import { categories, maxProductImageBytes, printMethods, productImageTypes, type AdminProduct } from '#lib/data.ts'
+  import { maxProductImageBytes, printMethods, productImageTypes, type AdminProduct } from '#lib/data.ts'
   import Button from './Button.svelte'
   import Icon from './Icon.svelte'
   import ImageCropper from './ImageCropper.svelte'
 
-  let { product, close }: { product: AdminProduct | null; close: () => void } = $props()
+  let { product, categories, close }: { product: AdminProduct | null; categories: string[]; close: () => void } = $props()
 
   // The form's starting values; edits stay local until the admin saves.
   const start = () => product

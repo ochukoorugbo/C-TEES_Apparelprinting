@@ -5,16 +5,18 @@
   import Configurator from '#lib/components/Configurator.svelte'
   import Icon from '#lib/components/Icon.svelte'
   import ProductCard from '#lib/components/ProductCard.svelte'
-  import { categories, type Product } from '#lib/data.ts'
+  import type { Product } from '#lib/data.ts'
 
   let { data } = $props()
   const products = $derived(data.products)
 
-  const filters = ['All Products', ...categories]
+  // Only categories with something in them, so no filter shows an empty catalogue.
+  const categories = $derived(data.categories.filter((c) => data.products.some((p) => p.category === c)))
+  const filters = $derived(['All Products', ...categories])
   const fromUrl = (url: { searchParams: { get(name: string): string | null } }) => {
     const category = url.searchParams.get('category')
     return {
-      filter: category && (categories as string[]).includes(category) ? category : 'All Products',
+      filter: category && data.products.some((p) => p.category === category) ? category : 'All Products',
       selected: data.products.find((product) => product.id === url.searchParams.get('edit')) || null,
     }
   }
@@ -33,7 +35,7 @@
 
 {#if selected}
   {#key selected.id}
-    <Configurator initial={selected} exit={() => (selected = null)} />
+    <Configurator initial={selected} payment={data.payment} exit={() => (selected = null)} />
   {/key}
 {:else}
   <main>

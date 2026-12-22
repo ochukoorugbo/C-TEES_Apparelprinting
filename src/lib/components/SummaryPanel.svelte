@@ -1,12 +1,15 @@
 <script lang="ts">
-  import { colourSummary, itemPricing, money, orderPricing, type OrderItem } from '#lib/data.ts'
+  import { colourSummary, deliveryEstimate, itemPricing, money, orderPricing, type OrderItem } from '#lib/data.ts'
   import Icon from './Icon.svelte'
   import PriceLines from './PriceLines.svelte'
+  import RemoveItemModal from './RemoveItemModal.svelte'
 
   let { items, active, remove }: { items: OrderItem[]; active: OrderItem; remove: (uid: string) => void } = $props()
 
+  let removing = $state.raw<OrderItem | null>(null)
   const all = $derived([...items.filter((x) => x.uid !== active.uid), active])
   const totals = $derived(orderPricing(all))
+  const delivery = $derived(deliveryEstimate(totals.qty))
 </script>
 
 <aside class="summary-panel">
@@ -22,7 +25,7 @@
         <strong>{money(price.total)}</strong>
       </div>
       {#if all.length > 1}
-        <button onclick={() => remove(item.uid)} aria-label="Remove product"><Icon name="trash" /></button>
+        <button onclick={() => (removing = item)} aria-label="Remove product"><Icon name="trash" /></button>
       {/if}
     </div>
   {/each}
@@ -32,4 +35,13 @@
     <b>{money(totals.total)}</b>
     <small>Final price confirmed after artwork review.</small>
   </div>
+  <div class="delivery-estimate">
+    <span>Estimated delivery</span>
+    <b>{delivery.label}</b>
+    <small>{totals.qty <= 10 ? 'For orders of up to 10 pieces.' : 'For orders of more than 10 pieces.'}</small>
+  </div>
 </aside>
+
+{#if removing}
+  <RemoveItemModal item={removing} {remove} close={() => (removing = null)} />
+{/if}

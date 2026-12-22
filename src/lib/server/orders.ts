@@ -1,19 +1,28 @@
 import {
+  deliveryEstimate,
   orderPricing,
+  orderStatuses,
   itemPricing,
   printPositions,
   type ColourVariant,
   type Customer,
+  type OrderEvent,
   type OrderItem,
+  type OrderStatus,
+  type PaymentMethod,
+  type PaymentStatus,
   type StoredOrder,
+  type TrackedOrder,
   type UploadedFile,
 } from '#lib/data.ts'
+import { paymentOptions } from './payments.ts'
 import { activeProductsById } from './products.ts'
 import { ARTWORK_BUCKET, db } from './supabase.ts'
 
 /** What the browser sends. Prices and product details are never taken from here. */
 export type OrderRequest = {
   customer: Customer
+  paymentMethod: PaymentMethod | null
   items: {
     productId: string
     variants: ColourVariant[]
@@ -91,9 +100,22 @@ async function validateItems(input: OrderRequest['items'] | undefined): Promise<
   })
 }
 
+/** Today plus `days`, as a calendar date (YYYY-MM-DD) in Nigeria. */
+const lagosDate = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date(Date.now() + days * 86_400_000))
+
+/** The chosen payment method. Null only while Paystack isn't configured: the shop then arranges payment itself. */
+function validatePaymentMethod(value: unknown): PaymentMethod | null {
+  if (!paymentOptions().online) return null
+  if (value === 'card' || value === 'transfer') return value
+  throw new OrderError('Choose a payment method.')
+}
+
+export type CreatedOrder = { id: string; reference: string; email: string; total: number; paymentMethod: PaymentMethod | null; estimatedDelivery: string }
+
 /** Validates, prices and saves an order. Returns its reference and the server-calculated total. */
-export async function createOrder(request: OrderRequest): Promise<{ reference: string; total: number }> {
+export async function createOrder(request: OrderRequest): Promise<CreatedOrder> {
   const customer = validateCustomer(request?.customer)
+  const paymentMethod = validatePaymentMethod(request?.paymentMethod)
   const items = await validateItems(request?.items)
   // Files are uploaded by the browser straight to storage, so make sure each one really arrived.
   const paths = items.flatMap((item) => item.files.map((f) => f.path))
@@ -101,6 +123,7 @@ export async function createOrder(request: OrderRequest): Promise<{ reference: s
   if (found.some((r) => !r.data)) throw new OrderError('One of your artwork files didn’t finish uploading. Please remove it and upload it again.')
   const totals = orderPricing(items)
   const rounded = Object.fromEntries(Object.entries(totals).map(([k, v]) => [k, Math.round(v)])) as typeof totals
+  const estimatedDelivery = lagosDate(deliveryEstimate(totals.qty).days)
 
   // Retry if the random reference collides with an existing one.
   let order: { id: string; reference: string } | null = null
@@ -116,6 +139,8 @@ export async function createOrder(request: OrderRequest): Promise<{ reference: s
         design: rounded.design,
         discount: rounded.discount,
         total: rounded.total,
+        payment_method: paymentMethod,
+        estimated_delivery: estimatedDelivery,
       })
       .select('id, reference')
       .single()
@@ -152,13 +177,97 @@ export async function createOrder(request: OrderRequest): Promise<{ reference: s
       const { error: filesError } = await db.from('order_files').insert(files)
       if (filesError) throw filesError
     }
+    const { error: eventError } = await db.from('order_events').insert({ order_id: order.id, status: 'Order Received' })
+    if (eventError) throw eventError
   } catch (error) {
     // No transactions through the REST API: remove the half-saved order (items cascade).
     await db.from('orders').delete().eq('id', order.id)
     throw new Error(`Could not save order: ${(error as Error).message}`)
   }
 
-  return { reference: order.reference, total: rounded.total }
+  return { id: order.id, reference: order.reference, email: customer.email, total: rounded.total, paymentMethod, estimatedDelivery }
+}
+
+/** Moves an order to a new stage and records when, for the customer's timeline. */
+export async function setOrderStatus(id: string, status: string) {
+  if (!(orderStatuses as readonly string[]).includes(status)) throw new OrderError('Unknown status.')
+  const { data, error } = await db.from('orders').update({ status }).eq('id', id).select('id')
+  if (error) throw new Error(error.message)
+  if (!data.length) throw new OrderError('That order no longer exists.')
+  const { error: eventError } = await db.from('order_events').insert({ order_id: id, status })
+  if (eventError) throw new Error(eventError.message)
+}
+
+/** Marks an order paid or unpaid by hand, for payments made outside Paystack. */
+export async function setPaymentStatus(id: string, status: string) {
+  if (status !== 'Paid' && status !== 'Not paid') throw new OrderError('Unknown payment status.')
+  const { error } = await db
+    .from('orders')
+    .update({ payment_status: status, paid_at: status === 'Paid' ? new Date().toISOString() : null })
+    .eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+const sortEvents = (events: { status: OrderStatus; created_at: string }[]): OrderEvent[] =>
+  events.map((e) => ({ status: e.status, date: e.created_at })).sort((a, b) => a.date.localeCompare(b.date))
+
+type TrackRow = {
+  id: string
+  reference: string
+  email: string
+  status: OrderStatus
+  payment_method: PaymentMethod | null
+  payment_status: PaymentStatus
+  estimated_delivery: string | null
+  total: number
+  created_at: string
+  order_items: { position: number; product: OrderItem['product']; quantity: number }[]
+  order_events: { status: OrderStatus; created_at: string }[]
+}
+
+/**
+ * Orders a customer may see: each must match both its reference and the email it was placed with.
+ * Returns them in the order asked for, skipping any that don't match.
+ */
+export async function trackOrders(lookups: { reference: string; email: string }[]): Promise<(TrackedOrder & { id: string; email: string })[]> {
+  const wanted = lookups
+    .filter((x) => typeof x?.reference === 'string' && typeof x?.email === 'string')
+    .map((x) => ({ reference: x.reference.trim().toUpperCase(), email: x.email.trim().toLowerCase() }))
+    .filter((x) => /^[A-Z0-9-]{4,40}$/.test(x.reference) && x.email)
+    .slice(0, 30)
+  if (!wanted.length) return []
+  const { data, error } = await db
+    .from('orders')
+    .select(
+      'id, reference, email, status, payment_method, payment_status, estimated_delivery, total, created_at, order_items(position, product, quantity), order_events(status, created_at)',
+    )
+    .in('reference', [...new Set(wanted.map((x) => x.reference))])
+    .returns<TrackRow[]>()
+  if (error) throw new Error(`Could not load orders: ${error.message}`)
+
+  return wanted.flatMap(({ reference, email }) => {
+    const row = data.find((r) => r.reference === reference && r.email.trim().toLowerCase() === email)
+    if (!row) return []
+    const items = row.order_items
+      .sort((a, b) => a.position - b.position)
+      .map((item) => ({ name: item.product.name, image: item.product.image, quantity: item.quantity }))
+    return [
+      {
+        id: row.id,
+        email: row.email,
+        reference: row.reference,
+        date: row.created_at,
+        status: row.status,
+        paymentMethod: row.payment_method,
+        paymentStatus: row.payment_status,
+        estimatedDelivery: row.estimated_delivery,
+        total: row.total,
+        pieces: items.reduce((sum, item) => sum + item.quantity, 0),
+        items,
+        events: sortEvents(row.order_events),
+      },
+    ]
+  })
 }
 
 type OrderRow = {
@@ -173,6 +282,10 @@ type OrderRow = {
   instructions: string
   total: number
   created_at: string
+  payment_method: PaymentMethod | null
+  payment_status: PaymentStatus
+  estimated_delivery: string | null
+  order_events: { status: OrderStatus; created_at: string }[]
   order_items: {
     id: string
     position: number
@@ -189,7 +302,7 @@ type OrderRow = {
 export async function listOrders(): Promise<StoredOrder[]> {
   const { data, error } = await db
     .from('orders')
-    .select('*, order_items(id, position, product, variants, positions, design_type, design_notes, order_files(name, path))')
+    .select('*, order_items(id, position, product, variants, positions, design_type, design_notes, order_files(name, path)), order_events(status, created_at)')
     .order('created_at', { ascending: false })
     .returns<OrderRow[]>()
   if (error) throw new Error(`Could not load orders: ${error.message}`)
@@ -197,9 +310,13 @@ export async function listOrders(): Promise<StoredOrder[]> {
   return data.map((row) => ({
     id: row.id,
     reference: row.reference,
-    status: row.status,
+    status: row.status as OrderStatus,
     total: row.total,
     date: row.created_at,
+    paymentMethod: row.payment_method,
+    paymentStatus: row.payment_status,
+    estimatedDelivery: row.estimated_delivery,
+    events: sortEvents(row.order_events),
     customer: {
       name: row.name,
       phone: row.phone,

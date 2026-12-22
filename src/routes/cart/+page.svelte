@@ -3,9 +3,11 @@
   import Button from '#lib/components/Button.svelte'
   import Icon from '#lib/components/Icon.svelte'
   import PriceLines from '#lib/components/PriceLines.svelte'
-  import { colourSummary, itemPricing, money, orderPricing, quantitySummary } from '#lib/data.ts'
+  import RemoveItemModal from '#lib/components/RemoveItemModal.svelte'
+  import { colourSummary, itemPricing, money, orderPricing, quantitySummary, type OrderItem } from '#lib/data.ts'
   import { go } from '#lib/nav.ts'
 
+  let removing = $state.raw<OrderItem | null>(null)
   const items = $derived(cart.items)
   const totals = $derived(orderPricing(items))
 </script>
@@ -42,7 +44,7 @@
             </div>
             <div class="cart-item-actions">
               <button onclick={() => go('products', undefined, item.product.id)}>Edit configuration</button>
-              <button onclick={() => cart.remove(item.uid)}><Icon name="trash" /> Remove</button>
+              <button onclick={() => (removing = item)}><Icon name="trash" /> Remove</button>
             </div>
           </div>
           <strong>{money(price.total)}</strong>
@@ -72,3 +74,7 @@
     {/if}
   </section>
 </main>
+
+{#if removing}
+  <RemoveItemModal item={removing} remove={(uid) => cart.remove(uid)} close={() => (removing = null)} />
+{/if}

@@ -5,9 +5,9 @@ Storefront for custom-printed T-shirts, polos and caps. SvelteKit 3 + Svelte 5, 
 ## Setup
 
 1. **Create a Supabase project** at [supabase.com](https://supabase.com).
-2. **Create the database.** In the Supabase dashboard open **SQL Editor**, run each file in `supabase/migrations/` in order: paste its contents and click **Run**. `20261210000000_init.sql` creates the tables, a private `artwork` storage bucket and the starting product catalogue; `20261210120000_product_images.sql` creates the public `product-images` bucket for product photos.
+2. **Create the database.** In the Supabase dashboard open **SQL Editor**, run each file in `supabase/migrations/` in order: paste its contents and click **Run**. `20261210000000_init.sql` creates the tables, a private `artwork` storage bucket and the starting product catalogue; `20261210120000_product_images.sql` creates the public `product-images` bucket for product photos; `20261222120000_payments_tracking_categories.sql` adds payments, order tracking and admin-managed categories.
 3. **Add your keys.** Copy `.env.example` to `.env` and fill in the values from **Project Settings → API Keys**. The secret key gives full access to your data: keep it out of git and out of any browser code.
-4. **Create an admin account.** In **Authentication → Users**, click **Add user** and create a user with an email and password. Then run this in the SQL Editor, using that email:
+4. **Create an admin account.** In **Authentication → Users**, click **Add user** and create a user with an email and password. Then run `supabase/add-admin.sql` in the SQL Editor, using that email:
 
    ```sql
    insert into public.admins (user_id)
@@ -66,8 +66,9 @@ For setting up the production Supabase project and server. Nothing carries over 
 - [ ] **Run every migration, in order.** Either paste each file into the **SQL Editor** and click **Run**, or use the Supabase CLI (see below). Running a file twice does no harm.
   - [ ] `supabase/migrations/20261210000000_init.sql`: tables, `artwork` bucket, starting products
   - [ ] `supabase/migrations/20261210120000_product_images.sql`: `product-images` bucket for product photos
+  - [ ] `supabase/migrations/20261222120000_payments_tracking_categories.sql`: categories table, payment and delivery columns, order status history (renames existing statuses: New → Order Received, Under review → Under Review, Confirmed → In Production). Unlike the others, run this one only once.
 - [ ] **Turn off public sign-ups:** **Authentication → Sign In / Providers →** untick **Allow new users to sign up**. The site has no sign-up page and only admins can sign in.
-- [ ] **Create each admin:** **Authentication → Users → Add user** (email and password), then in the SQL Editor:
+- [ ] **Create each admin:** **Authentication → Users → Add user** (email and password), then run `supabase/add-admin.sql` in the SQL Editor with their email:
 
   ```sql
   insert into public.admins (user_id)
@@ -98,6 +99,7 @@ If some migrations were already run by hand in the SQL Editor, mark them as appl
 | `RESEND_API_KEY` | Resend API key |
 | `CONTACT_TO_EMAIL` | Inbox that receives contact form messages |
 | `CONTACT_FROM_EMAIL` | Leave empty until the domain is verified in Resend; setting it turns on the visitor confirmation email |
+| `PAYSTACK_SECRET_KEY` | Paystack secret key (`sk_live_…`; `sk_test_…` while testing). Takes card and bank transfer payments; empty turns off online payment |
 
 Set these in Netlify under **Site configuration → Environment variables**, with scopes covering both **Builds** and **Functions**: the build checks the Supabase variables are present, and the functions read them at run time. Redeploy after changing them (**Deploys → Trigger deploy**).
 
@@ -106,8 +108,29 @@ Set these in Netlify under **Site configuration → Environment variables**, wit
 - [ ] Update the shop's phone, email, WhatsApp, studio and hours in `src/lib/site.ts` (still placeholders).
 - [ ] Remove `static/robots.txt` and the `robots` meta tag in `src/app.html` when the site should appear in search engines.
 - [ ] Verify the sending domain in Resend (**Domains → Add domain**) and set `CONTACT_FROM_EMAIL`.
-- [ ] Sign in at `/admin`, add a product with a photo, place a test order with artwork, and send a test contact message.
+- [ ] Sign in at `/admin`, add a product with a photo, place a test order with artwork (once by card and once by bank transfer, with a Paystack test key), check it on **Track Order**, and send a test contact message.
+
+### Paystack: going live
+
+- [ ] Complete Paystack's business verification so the account can take live payments.
+- [ ] Set the payout (settlement) bank account in Paystack and check the account name and number.
+- [ ] Check that both **card** and **bank transfer** are enabled for live payments, and review the fees for each.
+- [ ] Run the payments migration (`20261222120000_payments_tracking_categories.sql`) on the production database.
+- [ ] Set `PAYSTACK_SECRET_KEY` in Netlify to the live key (`sk_live_…`) and redeploy. Never put it in `.env.example` or commit it.
+- [ ] In **Settings → API Keys & Webhooks**, set the **live** webhook URL to `https://<your-site>/api/paystack/webhook`. Without it, a payment isn't recorded if the customer closes the tab before returning or their transfer arrives later.
+- [ ] Place one small real order by card and one by bank transfer. Check that each shows **Paid** on **Track Order** and in `/admin`.
+- [ ] Pay once by bank transfer and close the Paystack page before it confirms. The order should still turn **Paid**, which proves the webhook works.
+- [ ] Refund the test payments in Paystack and cancel the test orders in `/admin`.
+
+## Payments and order tracking
+
+Checkout ends with a **Payment** step offering card and bank transfer, both through Paystack. If `PAYSTACK_SECRET_KEY` isn't set, orders go through without payment and the shop arranges it itself.
+
+- **Card and bank transfer:** the customer is sent to Paystack's checkout (for a transfer, it shows the account number to pay into) and back to `/payment/callback`, which confirms the payment with Paystack and marks the order **Paid** when the full total was paid. The Paystack webhook does the same if the customer never comes back or the transfer arrives later. Unpaid orders can be paid later from **Track Order**.
+- **Paid another way:** for payments made outside Paystack, mark the order **Paid** in the admin order details.
+
+**Track Order** (`/track`) lists orders placed in that browser and looks up any other order by reference and email. Each status change made in the admin is dated and shown on the customer's timeline. Delivery is estimated when the order is placed: within 2 days for up to 10 pieces, at least 5 days for more.
 
 ## Managing products
 
-Add and edit products in the admin dashboard under **Product management**: name, category, price, description, sizes, colours, print methods, photo, and whether it shows in the catalogue. Untick **Show in the catalogue** to hide a product instead of deleting it; past orders keep their own copy of the product as it was. Photos are uploaded to the `product-images` bucket. The starting products use images from `static/assets/` until you upload new ones.
+Add and edit products in the admin dashboard under **Product management**: name, category, price, description, sizes, colours, print methods, photo, and whether it shows in the catalogue. Untick **Show in the catalogue** to hide a product instead of deleting it; past orders keep their own copy of the product as it was. Photos are uploaded to the `product-images` bucket. Add or delete categories in the **Categories** card on the same tab; a category can only be deleted once no product uses it, and the catalogue only shows filters for categories that have products. The starting products use images from `static/assets/` until you upload new ones.

@@ -10,18 +10,20 @@ Copy `.env.example` to `.env` and fill in the Supabase keys, then `pnpm install`
 
 - `src/app.html` - HTML shell (title, meta tags, pre-paint theme script)
 - `src/app.css` - Global CSS and Tailwind CSS v4 import, loaded by `src/routes/+layout.svelte`
-- `src/routes/` - One folder per page: `/`, `/products`, `/about`, `/contact`, `/cart`, `/admin`
+- `src/routes/` - One folder per page: `/`, `/products`, `/about`, `/contact`, `/track`, `/cart`, `/admin`
 - `src/routes/+layout.ts` - `ssr = false`: pages render in the browser (cart and theme live in localStorage); server loads, actions and endpoints still run on the server
-- `src/routes/api/uploads`, `src/routes/api/orders` - Artwork upload and order submission endpoints
+- `src/routes/api/uploads`, `src/routes/api/orders` - Artwork upload and order submission endpoints (`api/orders/pay` restarts payment)
+- `src/routes/api/track` - Order lookup for Track Order (reference + email); `src/routes/payment/callback` and `src/routes/api/paystack/webhook` confirm Paystack payments (card and bank transfer)
 - `src/routes/admin/` - Admin dashboard, sign-in (`login/`), profile (`profile/`, required once before the dashboard) and artwork downloads (`files/`)
 - `src/hooks.server.ts` - Per-request Supabase client carrying the admin's auth cookies
 - `src/env.ts` - Server-only environment variables (`$app/env/private`)
-- `src/lib/server/` - Server-only code: Supabase client, products, orders, admin checks, contact emails (Resend)
+- `src/lib/server/` - Server-only code: Supabase client, products, categories, orders, payments (Paystack), admin checks, contact emails (Resend)
 - `src/lib/data.ts` - Shared types and pricing helpers (used by both browser and server)
 - `supabase/migrations/` - Database schema, storage bucket and starting catalogue
 - `src/lib/cart.svelte.ts` - Shared cart state, persisted to localStorage
+- `src/lib/recent-orders.ts` - Orders placed in this browser (reference + email), for Track Order
 - `src/lib/nav.ts` - `go()` navigation helper and page detection
-- `src/lib/components/` - Header, Footer, Configurator (4-step order flow) and smaller UI pieces
+- `src/lib/components/` - Header, Footer, Configurator (5-step order flow ending in payment) and smaller UI pieces
 - `src/lib/assets/` - Images imported by components (hashed at build)
 - `static/` - Files served as-is, e.g. `/assets/*.jpg`, `favicon.png`
 - `netlify.toml` - Netlify build settings

@@ -10,7 +10,7 @@
   }: {
     children: Snippet
     onclick?: () => void
-    variant?: 'primary' | 'secondary' | 'text'
+    variant?: 'primary' | 'secondary' | 'text' | 'danger'
     type?: 'button' | 'submit'
     disabled?: boolean
   } = $props()

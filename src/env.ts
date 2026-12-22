@@ -31,4 +31,8 @@ export const variables = defineEnvVars({
     description: 'Sender for contact form emails, e.g. "C-TEES <hello@c-tees.ng>"; its domain must be verified in Resend. Until set, the shop is emailed from Resend\'s test sender and visitors get no confirmation email.',
     schema: (value: string | undefined) => value?.trim() ?? '',
   },
+  PAYSTACK_SECRET_KEY: {
+    description: 'Paystack secret key (dashboard → Settings → API Keys & Webhooks), sk_test_… or sk_live_…. Takes card and bank transfer payments; without it checkout offers no online payment.',
+    schema: (value: string | undefined) => value?.trim() ?? '',
+  },
 })
