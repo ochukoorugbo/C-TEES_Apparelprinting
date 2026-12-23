@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { money, type Product } from '#lib/data.ts'
+  import { money, printingRate, type Product } from '#lib/data.ts'
   import Button from './Button.svelte'
 
   let { product, customise }: { product: Product; customise: (p: Product) => void } = $props()
@@ -11,7 +11,7 @@
     <h3>{product.name}</h3>
     <p>{product.description}</p>
     <div>
-      <span>From <b>{money(product.price)}</b></span>
+      <span><b>{money(product.price + printingRate())} printed</b>{money(product.price)} + {money(printingRate())} for one print position</span>
       <Button onclick={() => customise(product)}>Customise</Button>
     </div>
   </div>

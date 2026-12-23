@@ -1,3 +1,4 @@
+import { sendOrderEmails } from '#lib/server/email.ts'
 import { createOrder, OrderError, type OrderRequest } from '#lib/server/orders.ts'
 import { startPayment } from '#lib/server/payments.ts'
 import { error, json } from '@sveltejs/kit'
@@ -13,6 +14,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
     console.error(e)
     error(500, 'We could not save your order. Please try again.')
   }
+  await sendOrderEmails(order, url.origin)
   const result = { reference: order.reference, total: order.total, paymentMethod: order.paymentMethod, estimatedDelivery: order.estimatedDelivery }
   if (!order.paymentMethod) return json(result, { status: 201 })
 

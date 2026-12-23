@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte'
+  import { onEscape } from '#lib/dialogs.ts'
   import Icon, { type IconName } from './Icon.svelte'
 
   /** A small message or confirmation, open for as long as it's rendered. `busy` keeps it open while something is saving. */
@@ -36,14 +37,15 @@
   })
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Escape closes a dialog natively) -->
+<svelte:window onkeydown={(e) => onEscape(e, dialog, () => !busy && close())} />
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Escape is handled above) -->
 <dialog
   bind:this={dialog}
   class="dialog"
   aria-labelledby={titleId}
   oncancel={(e) => busy && e.preventDefault()}
   onclose={() => !leaving && close()}
-  onkeydown={(e) => e.key === 'Escape' && e.stopPropagation()}
   onclick={(e) => e.target === dialog && !busy && close()}
 >
   <div class="dialog-body">

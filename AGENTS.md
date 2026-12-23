@@ -13,17 +13,20 @@ Copy `.env.example` to `.env` and fill in the Supabase keys, then `pnpm install`
 - `src/routes/` - One folder per page: `/`, `/products`, `/about`, `/contact`, `/track`, `/cart`, `/admin`
 - `src/routes/+layout.ts` - `ssr = false`: pages render in the browser (cart and theme live in localStorage); server loads, actions and endpoints still run on the server
 - `src/routes/api/uploads`, `src/routes/api/orders` - Artwork upload and order submission endpoints (`api/orders/pay` restarts payment)
+- `src/routes/api/products` - The catalogue, fetched by the Products page after it opens so the page can show placeholders and a retry
 - `src/routes/api/track` - Order lookup for Track Order (reference + email); `src/routes/payment/callback` and `src/routes/api/paystack/webhook` confirm Paystack payments (card and bank transfer)
 - `src/routes/admin/` - Admin dashboard, sign-in (`login/`), profile (`profile/`, required once before the dashboard) and artwork downloads (`files/`)
 - `src/hooks.server.ts` - Per-request Supabase client carrying the admin's auth cookies
 - `src/env.ts` - Server-only environment variables (`$app/env/private`)
-- `src/lib/server/` - Server-only code: Supabase client, products, categories, orders, payments (Paystack), admin checks, contact emails (Resend)
-- `src/lib/data.ts` - Shared types and pricing helpers (used by both browser and server)
+- `src/lib/server/` - Server-only code: Supabase client, products, categories, orders, payments (Paystack), admin checks, contact and order emails (Resend; order emails never fail an order)
+- `src/lib/data.ts` - Shared types and pricing helpers, including the quantity discount tiers (used by both browser and server)
 - `supabase/migrations/` - Database schema, storage bucket and starting catalogue
-- `src/lib/cart.svelte.ts` - Shared cart state, persisted to localStorage
+- `src/lib/cart.svelte.ts` - Shared cart state and unfinished drafts, persisted to localStorage. Items join the cart when the Design step is finished
+- `src/lib/site.ts` - Shop contact details, hours and social links
 - `src/lib/recent-orders.ts` - Orders placed in this browser (reference + email), for Track Order
 - `src/lib/nav.ts` - `go()` navigation helper and page detection
-- `src/lib/components/` - Header, Footer, Configurator (5-step order flow ending in payment) and smaller UI pieces
+- `src/lib/orders-csv.ts` - Export orders from the admin as CSV
+- `src/lib/components/` - Header, Footer, AdminHeader (replaces the shop header and footer under `/admin`), OrderCalendar (admin orders by delivery date) with OrderPanel, OrderDetails, ProductGrid and ProductForm (admin catalogue at `?tab=products`; `&edit=<id>` or `&add` opens the form as a page), Dialog (large) and Modal (confirmations), Configurator (5-step order flow ending in payment) and smaller UI pieces
 - `src/lib/assets/` - Images imported by components (hashed at build)
 - `static/` - Files served as-is, e.g. `/assets/*.jpg`, `favicon.png`
 - `netlify.toml` - Netlify build settings

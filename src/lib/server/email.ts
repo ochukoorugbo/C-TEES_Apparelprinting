@@ -1,6 +1,8 @@
 import { CONTACT_FROM_EMAIL, CONTACT_TO_EMAIL, RESEND_API_KEY } from '$app/env/private'
+import { money, paymentMethodLabels, quantitySummary, shortDate, statusDescriptions, totalQty, type OrderStatus } from '#lib/data.ts'
 import { site } from '#lib/site.ts'
 import { Resend } from 'resend'
+import type { CreatedOrder } from './orders.ts'
 
 const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null
 
@@ -9,6 +11,9 @@ const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null
 const TEST_SENDER = 'C-TEES Website <onboarding@resend.dev>'
 const sender = CONTACT_FROM_EMAIL || TEST_SENDER
 export const canAcknowledge = Boolean(CONTACT_FROM_EMAIL)
+
+/** Customers can only be emailed from a verified sender. */
+export const emailsCustomers = Boolean(resend) && canAcknowledge
 
 export type ContactMessage = { name: string; email: string; phone: string; subject: string; message: string }
 
@@ -21,8 +26,7 @@ export class EmailNotConfigured extends Error {}
 const c = { navy: '#142b49', orange: '#f28c28', beige: '#f2ebdd', ink: '#20252b', muted: '#73777d', border: '#e5e2dc', page: '#f6f3ee' }
 const font = "Manrope, 'Helvetica Neue', Helvetica, Arial, sans-serif"
 
-const escape = (value: string) =>
-  value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!)
+const escape = (value: string) => value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!)
 
 /** An orange button, as on the site. */
 const button = (href: string, label: string) =>
@@ -160,4 +164,119 @@ export async function sendContactMessage(m: ContactMessage, siteUrl: string) {
   if (!canAcknowledge) return
   const ack = await resend.emails.send({ from: sender, to: m.email, replyTo: CONTACT_TO_EMAIL, ...contactAcknowledgement(m, siteUrl) })
   if (ack.error) console.error('Contact acknowledgement email failed:', ack.error.message)
+}
+
+// ---------------------------------------------------------------------------
+// Orders
+// ---------------------------------------------------------------------------
+
+const trackUrl = (siteUrl: string, reference: string) => `${siteUrl}/track?ref=${encodeURIComponent(reference)}`
+
+const rows = (list: [string, string][]) =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px">${list
+    .map(
+      ([label, value]) =>
+        `<tr><td valign="top" style="padding:9px 14px 9px 0;border-bottom:1px solid ${c.border};font-family:${font};font-size:13px;color:${c.muted}">${escape(label)}</td>
+        <td align="right" style="padding:9px 0;border-bottom:1px solid ${c.border};font-family:${font};font-size:14px;font-weight:700;color:${c.navy}">${escape(value)}</td></tr>`,
+    )
+    .join('')}</table>`
+
+const plain = (list: [string, string][]) => list.map(([label, value]) => `${label}: ${value}`).join('\n')
+
+const orderRows = (o: CreatedOrder): [string, string][] => [
+  ...o.items.map((x): [string, string] => [x.product.name, `${totalQty(x)} pieces, ${quantitySummary(x)}`]),
+  ['Total', money(o.total)],
+  ['Estimated delivery', shortDate(o.estimatedDelivery)],
+]
+
+/** To the shop: a new order, with the customer's note first. Replying goes to the customer. */
+export function newOrderNotification(o: CreatedOrder, siteUrl: string) {
+  const { customer } = o
+  const details: [string, string][] = [
+    ['Customer', customer.organisation ? `${customer.name}, ${customer.organisation}` : customer.name],
+    ['Phone', customer.phone],
+    ['Email', customer.email],
+    ['Delivery location', customer.location],
+    ...orderRows(o),
+    // The email goes out as the order is placed, before the customer reaches the payment page.
+    ['Payment', o.paymentMethod ? `${paymentMethodLabels[o.paymentMethod]}, not confirmed yet` : 'To be arranged'],
+    ...(o.items.some((x) => x.designType === 'assist') ? [['Design help', 'Requested'] as [string, string]] : []),
+  ]
+  return {
+    subject: `New order ${o.reference}: ${money(o.total)}`,
+    html: layout({
+      preheader: `${customer.name}, ${money(o.total)}`,
+      eyebrow: 'NEW ORDER',
+      heading: o.reference,
+      body: `${customer.instructions ? `<b style="color:${c.navy}">Customer’s note</b>${quote(customer.instructions)}<div style="height:20px"></div>` : ''}${rows(details)}${button(`${siteUrl}/admin`, 'Open the admin')}`,
+      footer: `Sent by the ${site.name} website. Reply to this email to write to ${escape(customer.name)}.`,
+    }),
+    text: `New order ${o.reference}\n\n${customer.instructions ? `Customer's note: ${customer.instructions}\n\n` : ''}${plain(details)}\n\n${siteUrl}/admin`,
+  }
+}
+
+/** To the customer: we have their order, and where to follow it. */
+export function orderConfirmation(o: CreatedOrder, siteUrl: string) {
+  const first = o.customer.name.split(/\s+/)[0]
+  const next = o.paymentMethod
+    ? 'We’ll review it once your payment arrives. If you haven’t paid yet, you can do that from Track Order.'
+    : 'Our team will contact you with payment details after reviewing it.'
+  return {
+    subject: `We received your order ${o.reference}`,
+    html: layout({
+      preheader: `Your order reference is ${o.reference}.`,
+      eyebrow: 'ORDER RECEIVED',
+      heading: `Thank you, ${first}.`,
+      body: `<p style="margin:0 0 18px">We’ve received your order <b>${o.reference}</b>. ${next}</p>${rows(orderRows(o))}${button(trackUrl(siteUrl, o.reference), 'Track your order')}
+      <p style="margin:20px 0 0;color:${c.muted};font-size:13px">To open it on another device, use your reference and this email address.</p>`,
+      footer: shopFooter,
+    }),
+    text: `Hi ${first},\n\nWe've received your order ${o.reference}. ${next}\n\n${plain(orderRows(o))}\n\nTrack your order: ${trackUrl(siteUrl, o.reference)}`,
+  }
+}
+
+type StatusChange = { reference: string; name: string; email: string; status: OrderStatus }
+
+/** To the customer: their order moved to a new stage. */
+export function statusUpdate(o: StatusChange, siteUrl: string) {
+  const first = o.name.split(/\s+/)[0]
+  const description = statusDescriptions[o.status]
+  return {
+    subject: `Order ${o.reference}: ${o.status}`,
+    html: layout({
+      preheader: description,
+      eyebrow: `ORDER ${o.reference}`,
+      heading: o.status,
+      body: `<p style="margin:0 0 22px">Hi ${escape(first)}, ${escape(description.charAt(0).toLowerCase() + description.slice(1))}</p>${button(trackUrl(siteUrl, o.reference), 'Track your order')}`,
+      footer: shopFooter,
+    }),
+    text: `Hi ${first},\n\n${description}\n\nOrder: ${o.reference}\nTrack your order: ${trackUrl(siteUrl, o.reference)}`,
+  }
+}
+
+const ORDER_EMAIL_TIMEOUT = 5000
+
+/** Sends an email that must never hold up or fail an order: problems are logged. */
+async function sendQuietly(message: { to: string; replyTo?: string; subject: string; html: string; text: string }) {
+  if (!resend) return
+  try {
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timed out')), ORDER_EMAIL_TIMEOUT))
+    const { error } = await Promise.race([resend.emails.send({ from: sender, ...message }), timeout])
+    if (error) throw new Error(error.message)
+  } catch (error) {
+    console.error('Order email failed:', error instanceof Error ? error.message : error)
+  }
+}
+
+/** Tells the shop about a new order and, once a verified sender is set, confirms it to the customer. */
+export async function sendOrderEmails(order: CreatedOrder, siteUrl: string) {
+  await Promise.all([
+    CONTACT_TO_EMAIL && sendQuietly({ to: CONTACT_TO_EMAIL, replyTo: order.customer.email, ...newOrderNotification(order, siteUrl) }),
+    emailsCustomers && sendQuietly({ to: order.customer.email, replyTo: CONTACT_TO_EMAIL || undefined, ...orderConfirmation(order, siteUrl) }),
+  ])
+}
+
+/** Tells the customer their order moved on, once a verified sender is set. */
+export async function sendStatusEmail(change: StatusChange, siteUrl: string) {
+  if (emailsCustomers) await sendQuietly({ to: change.email, replyTo: CONTACT_TO_EMAIL || undefined, ...statusUpdate(change, siteUrl) })
 }

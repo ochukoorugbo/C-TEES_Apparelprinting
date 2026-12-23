@@ -129,6 +129,13 @@ const productSaveError = (error: { code?: string; message: string }) =>
   // 23503: foreign key violation, i.e. the category was deleted meanwhile.
   error.code === '23503' ? new ProductError('That category no longer exists. Choose another.') : new Error(error.message)
 
+/** Shows or hides a product in the shop. */
+export async function setProductActive(id: string, active: boolean) {
+  const { data, error } = await db.from('products').update({ active }).eq('id', id).select('id')
+  if (error) throw new Error(error.message)
+  if (!data.length) throw new ProductError('That product no longer exists.')
+}
+
 /** Creates a product (when `id` is null) or updates one; uploads the new photo if given. */
 export async function saveProduct({ product, image }: { product: ProductInput; image: File | null }) {
   const { id: existingId, image: _, ...fields } = product

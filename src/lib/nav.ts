@@ -11,6 +11,9 @@ export function currentPage(pathname: string): Page {
   return pages.includes(route) ? route : 'home'
 }
 
+/** Opens the order at Your details, with everything in the cart. */
+export const goToCheckout = () => goto(`${resolve('/products')}?checkout`)
+
 /**
  * Navigates to a page; `category` filters the catalogue, `editId` opens a product's configurator
  * and `orderRef` opens an order on the Track Order page.

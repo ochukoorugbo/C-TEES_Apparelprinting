@@ -5,7 +5,7 @@
   import PriceLines from '#lib/components/PriceLines.svelte'
   import RemoveItemModal from '#lib/components/RemoveItemModal.svelte'
   import { colourSummary, itemPricing, money, orderPricing, quantitySummary, type OrderItem } from '#lib/data.ts'
-  import { go } from '#lib/nav.ts'
+  import { go, goToCheckout } from '#lib/nav.ts'
 
   let removing = $state.raw<OrderItem | null>(null)
   const items = $derived(cart.items)
@@ -68,7 +68,7 @@
           <b>{money(totals.total)}</b>
           <small>Final pricing is confirmed after artwork review.</small>
         </div>
-        <Button onclick={() => go('products', undefined, items[0].product.id)}>Continue to Checkout <Icon name="arrow" /></Button>
+        <Button onclick={goToCheckout}>Continue to Checkout <Icon name="arrow" /></Button>
         <button class="continue-shopping" onclick={() => go('products')}>Continue shopping</button>
       </aside>
     {/if}

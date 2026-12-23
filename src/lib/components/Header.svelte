@@ -3,19 +3,12 @@
   import { cart } from '#lib/cart.svelte.ts'
   import { go, currentPage, type Page } from '#lib/nav.ts'
   import Icon from './Icon.svelte'
+  import ThemeButton from './ThemeButton.svelte'
 
   let open = $state(false)
-  let dark = $state(localStorage.getItem('c-tees-theme') === 'dark')
   // While a page is loading, highlight where we're going so the underline moves on click, not after the load.
-  const active = $derived(
-    navigating.to?.url ? currentPage(navigating.to.url.pathname) : page.error ? null : currentPage(page.url.pathname),
-  )
+  const active = $derived(navigating.to?.url ? currentPage(navigating.to.url.pathname) : page.error ? null : currentPage(page.url.pathname))
   const cartCount = $derived(cart.items.length)
-
-  $effect(() => {
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-    localStorage.setItem('c-tees-theme', dark ? 'dark' : 'light')
-  })
 
   const nav: [Page, string][] = [
     ['home', 'Home'],
@@ -75,26 +68,21 @@
         style:width="{underline.width}px"
         style:opacity={underline.visible ? 1 : 0}
       ></span>
+    </nav>
+    <div class="nav-tools">
       <button
         style="background-color: rgb(255, 255, 255)"
         class={active === 'cart' ? 'cart-button active' : 'cart-button'}
         onclick={() => navigate('cart')}
-        aria-label={cartCount ? `View cart with ${cartCount} products` : 'View cart'}
+        aria-label={cartCount ? `View cart with ${cartCount} ${cartCount === 1 ? 'product' : 'products'}` : 'View cart'}
       >
         <Icon name="cart" />
         {#if cartCount > 0}<span>{cartCount}</span>{/if}
       </button>
-      <button
-        class="theme-button bg-[var(--beige)] h-[52px]"
-        onclick={() => (dark = !dark)}
-        aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-        title={dark ? 'Light mode' : 'Dark mode'}
-      >
-        <Icon name={dark ? 'sun' : 'moon'} />
+      <ThemeButton />
+      <button class="menu-btn" onclick={() => (open = !open)} aria-label="Menu" aria-expanded={open}>
+        <Icon name={open ? 'close' : 'menu'} />
       </button>
-    </nav>
-    <button class="menu-btn" onclick={() => (open = !open)} aria-label="Toggle menu">
-      <Icon name={open ? 'close' : 'menu'} />
-    </button>
+    </div>
   </div>
 </header>

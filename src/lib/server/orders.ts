@@ -1,8 +1,13 @@
 import {
+  addDays,
   deliveryEstimate,
+  maxDeliveryDays,
+  openStatuses,
+  shopToday,
   orderPricing,
   orderStatuses,
   itemPricing,
+  maxPerSize,
   printPositions,
   type ColourVariant,
   type Customer,
@@ -73,7 +78,7 @@ async function validateItems(input: OrderRequest['items'] | undefined): Promise<
         sizes: Object.fromEntries(
           product.sizes.map((size) => {
             const qty = Number(v.sizes?.[size] ?? 0)
-            return [size, Number.isInteger(qty) && qty >= 0 && qty <= 10000 ? qty : 0]
+            return [size, Number.isInteger(qty) && qty >= 0 && qty <= maxPerSize ? qty : 0]
           }),
         ),
       }))
@@ -110,7 +115,16 @@ function validatePaymentMethod(value: unknown): PaymentMethod | null {
   throw new OrderError('Choose a payment method.')
 }
 
-export type CreatedOrder = { id: string; reference: string; email: string; total: number; paymentMethod: PaymentMethod | null; estimatedDelivery: string }
+export type CreatedOrder = {
+  id: string
+  reference: string
+  email: string
+  total: number
+  paymentMethod: PaymentMethod | null
+  estimatedDelivery: string
+  customer: Customer
+  items: OrderItem[]
+}
 
 /** Validates, prices and saves an order. Returns its reference and the server-calculated total. */
 export async function createOrder(request: OrderRequest): Promise<CreatedOrder> {
@@ -185,17 +199,18 @@ export async function createOrder(request: OrderRequest): Promise<CreatedOrder> 
     throw new Error(`Could not save order: ${(error as Error).message}`)
   }
 
-  return { id: order.id, reference: order.reference, email: customer.email, total: rounded.total, paymentMethod, estimatedDelivery }
+  return { id: order.id, reference: order.reference, email: customer.email, total: rounded.total, paymentMethod, estimatedDelivery, customer, items }
 }
 
-/** Moves an order to a new stage and records when, for the customer's timeline. */
-export async function setOrderStatus(id: string, status: string) {
+/** Moves an order to a new stage and records when, for the customer's timeline. Returns who to tell. */
+export async function setOrderStatus(id: string, status: string): Promise<{ reference: string; name: string; email: string; status: OrderStatus }> {
   if (!(orderStatuses as readonly string[]).includes(status)) throw new OrderError('Unknown status.')
-  const { data, error } = await db.from('orders').update({ status }).eq('id', id).select('id')
+  const { data, error } = await db.from('orders').update({ status }).eq('id', id).select('reference, name, email')
   if (error) throw new Error(error.message)
   if (!data.length) throw new OrderError('That order no longer exists.')
   const { error: eventError } = await db.from('order_events').insert({ order_id: id, status })
   if (eventError) throw new Error(eventError.message)
+  return { ...data[0], status: status as OrderStatus }
 }
 
 /** Marks an order paid or unpaid by hand, for payments made outside Paystack. */
@@ -206,6 +221,18 @@ export async function setPaymentStatus(id: string, status: string) {
     .update({ payment_status: status, paid_at: status === 'Paid' ? new Date().toISOString() : null })
     .eq('id', id)
   if (error) throw new Error(error.message)
+}
+
+/** Changes the delivery date the customer sees on Track Order. Only for orders that haven't been sent. */
+export async function setDeliveryDate(id: string, date: string) {
+  // Dates such as 31 February roll over when parsed, so they don't come back the same.
+  const time = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN
+  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== date) throw new OrderError('Choose a valid delivery date.')
+  if (date < shopToday()) throw new OrderError('The delivery date can’t be in the past.')
+  if (date > addDays(shopToday(), maxDeliveryDays)) throw new OrderError('The delivery date can be up to a year from now.')
+  const { data, error } = await db.from('orders').update({ estimated_delivery: date }).eq('id', id).in('status', openStatuses).select('id')
+  if (error) throw new Error(error.message)
+  if (!data.length) throw new OrderError('This order has been sent or cancelled, so its delivery date can’t change. Refresh the page to see it.')
 }
 
 const sortEvents = (events: { status: OrderStatus; created_at: string }[]): OrderEvent[] =>
@@ -294,6 +321,7 @@ type OrderRow = {
     positions: string[]
     design_type: 'upload' | 'assist'
     design_notes: string
+    total: number
     order_files: UploadedFile[]
   }[]
 }
@@ -302,7 +330,9 @@ type OrderRow = {
 export async function listOrders(): Promise<StoredOrder[]> {
   const { data, error } = await db
     .from('orders')
-    .select('*, order_items(id, position, product, variants, positions, design_type, design_notes, order_files(name, path)), order_events(status, created_at)')
+    .select(
+      '*, order_items(id, position, product, variants, positions, design_type, design_notes, total, order_files(name, path)), order_events(status, created_at)',
+    )
     .order('created_at', { ascending: false })
     .returns<OrderRow[]>()
   if (error) throw new Error(`Could not load orders: ${error.message}`)
@@ -337,6 +367,7 @@ export async function listOrders(): Promise<StoredOrder[]> {
         designType: item.design_type,
         designNotes: item.design_notes,
         files: item.order_files,
+        total: item.total,
       })),
   }))
 }
