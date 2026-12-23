@@ -25,6 +25,8 @@ export type OrderItem = {
   designType: 'upload' | 'assist'
   files: UploadedFile[]
   designNotes: string
+  /** The customer chose to send their artwork after ordering. */
+  artworkLater?: boolean
 }
 /** An artwork file already uploaded to storage; `path` is its location in the artwork bucket. */
 export type UploadedFile = { name: string; path: string }
@@ -45,7 +47,8 @@ export type StoredOrder = {
   id: string
   reference: string
   customer: Customer
-  items: OrderItem[]
+  /** `total` is what the item cost when it was ordered; prices may have changed since. */
+  items: (OrderItem & { total: number })[]
   total: number
   date: string
   status: OrderStatus
@@ -129,14 +132,16 @@ export const shortDate = (value: string) =>
 
 export const money = (value: number) => `₦${Math.round(value).toLocaleString('en-NG')}`
 
-export const itemVariants = (item: OrderItem): ColourVariant[] =>
-  item.variants?.length ? item.variants : [{ color: item.color, sizes: item.sizes }]
+export const itemVariants = (item: OrderItem): ColourVariant[] => (item.variants?.length ? item.variants : [{ color: item.color, sizes: item.sizes }])
 
 export const sumSizes = (sizes: Record<string, number>) => Object.values(sizes).reduce((a, b) => a + b, 0)
 
 export const totalQty = (item: OrderItem) => itemVariants(item).reduce((total, variant) => total + sumSizes(variant.sizes), 0)
 
-export const colourSummary = (item: OrderItem) => itemVariants(item).map((variant) => variant.color).join(', ')
+export const colourSummary = (item: OrderItem) =>
+  itemVariants(item)
+    .map((variant) => variant.color)
+    .join(', ')
 
 export const quantitySummary = (item: OrderItem) =>
   itemVariants(item)
@@ -152,12 +157,31 @@ export const quantitySummary = (item: OrderItem) =>
 export const printingRate = () => 2000
 export const designAssistFee = 5000
 
+/** The most pieces of one colour and size in an order. */
+export const maxPerSize = 10_000
+
+/** Money off the apparel price by pieces of one product. Used for pricing and shown on the Products page. */
+export const discountTiers = [
+  { from: 1, rate: 0 },
+  { from: 10, rate: 0.05 },
+  { from: 30, rate: 0.1 },
+  { from: 50, rate: 0.15 },
+]
+/** The tiers as shown to customers: "10–29", "50+". */
+export const discountBands = discountTiers.map(({ from, rate }, i) => ({
+  label: i + 1 < discountTiers.length ? `${from}–${discountTiers[i + 1].from - 1}` : `${from}+`,
+  rate,
+}))
+
+/** Whether the shop still needs the customer's artwork for this item. */
+export const awaitingArtwork = (item: OrderItem) => item.designType === 'upload' && item.files.length === 0
+
 export const itemPricing = (item: OrderItem) => {
   const qty = totalQty(item)
   const product = qty * item.product.price
   const printing = qty * item.positions.length * printingRate()
   const design = item.designType === 'assist' ? designAssistFee : 0
-  const discountRate = qty >= 50 ? 0.15 : qty >= 30 ? 0.1 : qty >= 10 ? 0.05 : 0
+  const discountRate = discountTiers.findLast((tier) => qty >= tier.from)?.rate ?? 0
   const discount = product * discountRate
   return { qty, product, printing, design, discount, total: product + printing + design - discount }
 }
@@ -178,6 +202,54 @@ export const orderPricing = (items: OrderItem[]) =>
     },
     { qty: 0, product: 0, printing: 0, design: 0, discount: 0, total: 0 },
   )
+
+export const orderPieces = (order: { items: OrderItem[] }) => order.items.reduce((sum, item) => sum + totalQty(item), 0)
+
+const beforeProduction: OrderStatus[] = ['Order Received', 'Under Review', 'Awaiting Customer Approval']
+/** Statuses of orders that haven't left the shop. */
+export const openStatuses: OrderStatus[] = [...beforeProduction, 'In Production', 'Ready for Delivery']
+
+/** Today at the shop, as a calendar date (YYYY-MM-DD). The helpers below use the same format. */
+export const shopToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date())
+export const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
+export const mondayOf = (date: string) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7))
+/** "Thursday 24 December" */
+export const longDate = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).replace(',', '')
+/** How far ahead a delivery date can be set. */
+export const maxDeliveryDays = 365
+
+/** Where an order is, as coloured on the admin's calendar. */
+export const calendarStage = (o: StoredOrder) =>
+  o.status === 'Cancelled'
+    ? 'cancelled'
+    : !openStatuses.includes(o.status)
+      ? 'sent'
+      : o.status === 'Ready for Delivery'
+        ? 'ready'
+        : o.status === 'In Production'
+          ? 'printing'
+          : 'waiting'
+
+/** Past its delivery date and not sent out yet. */
+export const isLate = (o: StoredOrder) => !!o.estimatedDelivery && o.estimatedDelivery < shopToday() && openStatuses.includes(o.status)
+export const needsArtwork = (o: StoredOrder) => beforeProduction.includes(o.status) && o.items.some(awaitingArtwork)
+export const needsDesign = (o: StoredOrder) => beforeProduction.includes(o.status) && o.items.some((x) => x.designType === 'assist')
+/** Pieces not sent out yet that are due by Sunday, late ones included. */
+export const piecesThisWeek = (orders: StoredOrder[]) => {
+  const sunday = addDays(mondayOf(shopToday()), 6)
+  return orders
+    .filter((o) => o.estimatedDelivery && o.estimatedDelivery <= sunday && openStatuses.includes(o.status))
+    .reduce((sum, o) => sum + orderPieces(o), 0)
+}
+/** Something is holding this order up or it's overdue. */
+export const needsAction = (o: StoredOrder) => isLate(o) || needsArtwork(o) || needsDesign(o)
+
+/** A WhatsApp chat with a customer. Local Nigerian numbers (0801…) get the country code. */
+export const whatsappLink = (phone: string, text: string) => {
+  const digits = phone.replace(/\D/g, '').replace(/^00/, '')
+  return `https://wa.me/${digits.replace(/^0/, '234')}?text=${encodeURIComponent(text)}`
+}
 
 export function newItem(product: Product): OrderItem {
   const sizes = () => Object.fromEntries(product.sizes.map((s, i) => [s, i === 0 ? 1 : 0]))

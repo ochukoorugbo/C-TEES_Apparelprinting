@@ -6,6 +6,7 @@
   import Icon from '#lib/components/Icon.svelte'
   import SectionHeading from '#lib/components/SectionHeading.svelte'
   import { go } from '#lib/nav.ts'
+  import { phoneLink, site } from '#lib/site.ts'
 
   let gallery = $state<HTMLDivElement>()
   let reviews = $state<HTMLDivElement>()
@@ -32,10 +33,18 @@
     ['The polos looked premium and the embroidery was incredibly neat. Our whole team loved them.', 'Amaka Eze', 'Operations Lead, North & Oak'],
     ['The ordering process was clear from the start. I knew the price, approved my proof and received everything on time.', 'Tobi Akinola', 'Event Organiser'],
     ['They helped refine our idea and made shirts the students are genuinely excited to wear. Excellent service.', 'Mrs. Adeyemi', 'School Administrator'],
-    ['Our event shirts were vibrant, comfortable and delivered exactly as promised. The pricing was refreshingly transparent.', 'Femi Balogun', 'Community Director'],
+    [
+      'Our event shirts were vibrant, comfortable and delivered exactly as promised. The pricing was refreshingly transparent.',
+      'Femi Balogun',
+      'Community Director',
+    ],
     ['From the first mock-up to the final caps, the team was responsive and attentive to every detail.', 'Ngozi Obi', 'Brand Manager'],
     ['We needed a mixed order for volunteers and staff. Everything was organised, labelled and easy to distribute.', 'David Okoro', 'Programme Coordinator'],
   ]
+  const socials = [
+    ['Instagram', site.instagram],
+    ['Facebook', site.facebook],
+  ].filter(([, url]) => url)
   const slideGallery = (direction: number) => gallery?.scrollBy({ left: direction * 390, behavior: 'smooth' })
   const slideReviews = (direction: number) => reviews?.scrollBy({ left: direction * 380, behavior: 'smooth' })
 </script>
@@ -95,7 +104,11 @@
       <SectionHeading eyebrow="HOW IT WORKS" title="Customising Your Apparel Is Easy" />
       <div class="steps-grid">
         {#each steps as [n, title, copy] (n)}
-          <article class="step-card"><span>{n}</span><h3>{title}</h3><p>{copy}</p></article>
+          <article class="step-card">
+            <span>{n}</span>
+            <h3>{title}</h3>
+            <p>{copy}</p>
+          </article>
         {/each}
       </div>
       <div class="how-cta items-center justify-start"><Button onclick={() => go('products')}>Start Your Order <Icon name="arrow" /></Button></div>
@@ -129,7 +142,11 @@
   <section class="section reviews-section">
     <div class="shell">
       <div class="reviews-heading">
-        <SectionHeading eyebrow="CUSTOMER REVIEWS" title="Trusted by Many" copy="Real feedback from customers who trusted us to bring their printing ideas to life." />
+        <SectionHeading
+          eyebrow="CUSTOMER REVIEWS"
+          title="Trusted by Many"
+          copy="Real feedback from customers who trusted us to bring their printing ideas to life."
+        />
         <div class="rating-summary">
           <strong>4.9</strong>
           <div>{@render stars()}<span>Based on 120+ completed orders</span></div>
@@ -143,7 +160,12 @@
               {@render stars()}
               <blockquote>“{quote}”</blockquote>
               <div class="review-author">
-                <span>{name.split(' ').map((part) => part[0]).join('')}</span>
+                <span>
+                  {name
+                    .split(' ')
+                    .map((part) => part[0])
+                    .join('')}
+                </span>
                 <div><b>{name}</b><small>{role}</small></div>
               </div>
             </article>
@@ -163,10 +185,14 @@
         <Button variant="secondary" onclick={() => go('contact')}>Send Us a Message <Icon name="arrow" /></Button>
       </div>
       <div class="contact-options">
-        <a href="tel:+2348000000000"><span>CALL US</span><b>+234 800 000 0000</b><small>Mon–Fri, 9:00 am – 6:00 pm</small></a>
-        <a href="mailto:hello@c-tees.ng"><span>EMAIL US</span><b>hello@c-tees.ng</b><small>Replies within one business day</small></a>
-        <a href="https://wa.me/2348000000000"><span>WHATSAPP</span><b>Chat with our team</b><small>Quick questions and order support</small></a>
-        <div class="socials"><span>IG</span><span>FB</span><span>WA</span></div>
+        <a href={phoneLink}><span>CALL US</span><b>{site.phone}</b><small>{site.hours}</small></a>
+        <a href="mailto:{site.email}"><span>EMAIL US</span><b>{site.email}</b><small>Replies within one business day</small></a>
+        <a href={site.whatsapp}><span>WHATSAPP</span><b>Chat with our team</b><small>Quick questions and order support</small></a>
+        {#if socials.length}
+          <div class="socials">
+            {#each socials as [name, url] (name)}<a href={url} target="_blank" rel="noopener">{name}</a>{/each}
+          </div>
+        {/if}
       </div>
     </div>
   </section>

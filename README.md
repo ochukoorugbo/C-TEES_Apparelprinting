@@ -44,6 +44,8 @@ Each message sends two emails, both styled like the site (templates in `src/lib/
 1. **To you**, with the visitor's details and message. Replying goes straight to the visitor.
 2. **To the visitor**, confirming we got their message, with a copy of it. This one is only sent once `CONTACT_FROM_EMAIL` is set: until then messages to you come from Resend's test sender (`onboarding@resend.dev`), which can only deliver to the email address you signed up to Resend with.
 
+The same settings send order emails: a new order goes to `CONTACT_TO_EMAIL`, and once `CONTACT_FROM_EMAIL` is set the customer gets a confirmation and an email each time their order status changes. A failed order email is logged and never blocks the order.
+
 Each visitor can send 5 messages per 10 minutes. Without `RESEND_API_KEY` and `CONTACT_TO_EMAIL` the site still runs, but the contact form tells visitors to use email or WhatsApp instead.
 
 ## Production (Netlify)
@@ -105,7 +107,7 @@ Set these in Netlify under **Site configuration → Environment variables**, wit
 
 ### Before launch
 
-- [ ] Update the shop's phone, email, WhatsApp, studio and hours in `src/lib/site.ts` (still placeholders).
+- [ ] Update the shop's phone, email, WhatsApp, studio and hours in `src/lib/site.ts` (still placeholders), and add the Instagram and Facebook links there (hidden until filled in).
 - [ ] Remove `static/robots.txt` and the `robots` meta tag in `src/app.html` when the site should appear in search engines.
 - [ ] Verify the sending domain in Resend (**Domains → Add domain**) and set `CONTACT_FROM_EMAIL`.
 - [ ] Sign in at `/admin`, add a product with a photo, place a test order with artwork (once by card and once by bank transfer, with a Paystack test key), check it on **Track Order**, and send a test contact message.
@@ -129,8 +131,8 @@ Checkout ends with a **Payment** step offering card and bank transfer, both thro
 - **Card and bank transfer:** the customer is sent to Paystack's checkout (for a transfer, it shows the account number to pay into) and back to `/payment/callback`, which confirms the payment with Paystack and marks the order **Paid** when the full total was paid. The Paystack webhook does the same if the customer never comes back or the transfer arrives later. Unpaid orders can be paid later from **Track Order**.
 - **Paid another way:** for payments made outside Paystack, mark the order **Paid** in the admin order details.
 
-**Track Order** (`/track`) lists orders placed in that browser and looks up any other order by reference and email. Each status change made in the admin is dated and shown on the customer's timeline. Delivery is estimated when the order is placed: within 2 days for up to 10 pieces, at least 5 days for more.
+**Track Order** (`/track`) lists orders placed in that browser and looks up any other order by reference and email. Each status change made in the admin is dated and shown on the customer's timeline. Delivery is estimated when the order is placed: within 2 days for up to 10 pieces, at least 5 days for more. Change an order's delivery date on the calendar in the admin; the customer sees the new date on Track Order but isn't emailed about it.
 
 ## Managing products
 
-Add and edit products in the admin dashboard under **Product management**: name, category, price, description, sizes, colours, print methods, photo, and whether it shows in the catalogue. Untick **Show in the catalogue** to hide a product instead of deleting it; past orders keep their own copy of the product as it was. Photos are uploaded to the `product-images` bucket. Add or delete categories in the **Categories** card on the same tab; a category can only be deleted once no product uses it, and the catalogue only shows filters for categories that have products. The starting products use images from `static/assets/` until you upload new ones.
+Add and edit products in the admin dashboard under **Products**: name, category, price, description, sizes, colours, print methods, photo, and whether it shows in the catalogue. Untick **Show in the catalogue** to hide a product instead of deleting it; past orders keep their own copy of the product as it was. Photos are uploaded to the `product-images` bucket. Add or delete categories in the **Categories** card on the same tab; a category can only be deleted once no product uses it, and the catalogue only shows filters for categories that have products. The starting products use images from `static/assets/` until you upload new ones.

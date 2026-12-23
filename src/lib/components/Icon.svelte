@@ -1,6 +1,26 @@
 <script lang="ts">
   export type IconName =
-    'arrow' | 'check' | 'upload' | 'menu' | 'close' | 'plus' | 'trash' | 'star' | 'cart' | 'sun' | 'moon' | 'eye' | 'eye-off' | 'card' | 'bank' | 'truck'
+    | 'arrow'
+    | 'check'
+    | 'upload'
+    | 'menu'
+    | 'close'
+    | 'plus'
+    | 'trash'
+    | 'star'
+    | 'cart'
+    | 'sun'
+    | 'moon'
+    | 'eye'
+    | 'eye-off'
+    | 'card'
+    | 'bank'
+    | 'truck'
+    | 'search'
+    | 'download'
+    | 'phone'
+    | 'mail'
+    | 'chat'
   let { name }: { name: IconName } = $props()
 </script>
 
@@ -30,12 +50,24 @@
   {:else if name === 'eye'}
     <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
   {:else if name === 'eye-off'}
-    <path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+    <path
+      d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"
+    />
   {:else if name === 'card'}
     <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h4" />
   {:else if name === 'bank'}
     <path d="M3 9.5 12 4l9 5.5M4 20h16M6 10v7m4-7v7m4-7v7m4-7v7" />
   {:else if name === 'truck'}
     <path d="M3 6h11v10H3zM14 10h4l3 3v3h-7" /><circle cx="7" cy="17.5" r="1.5" /><circle cx="17" cy="17.5" r="1.5" />
+  {:else if name === 'search'}
+    <circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" />
+  {:else if name === 'download'}
+    <path d="M12 4v12m0 0 5-5m-5 5-5-5M5 20h14" />
+  {:else if name === 'phone'}
+    <path d="M6 4h3l1.5 4.5-2 1.5a12 12 0 0 0 5.5 5.5l1.5-2L20 15v3a2 2 0 0 1-2 2A14 14 0 0 1 4 6a2 2 0 0 1 2-2Z" />
+  {:else if name === 'mail'}
+    <rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" />
+  {:else if name === 'chat'}
+    <path d="M4 20l1.3-4A8 8 0 1 1 8.5 19L4 20Z" />
   {/if}
 </svg>

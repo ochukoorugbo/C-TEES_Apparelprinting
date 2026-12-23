@@ -14,14 +14,14 @@
       <button onclick={() => go('products')}>Products</button>
       <button onclick={() => go('about')}>Our Story</button>
       <button onclick={() => go('contact')}>Contact</button>
+      <button onclick={() => go('track')}>Track Order</button>
     </div>
     <div>
       <h4>Products</h4>
-      <button onclick={() => go('products')}>T-shirts</button>
-      <button onclick={() => go('products')}>Polo Shirts</button>
-      <button onclick={() => go('products')}>Hats &amp; Caps</button>
-      <button onclick={() => go('admin')}>Admin prototype</button>
+      <button onclick={() => go('products', 'T-shirts')}>T-shirts</button>
+      <button onclick={() => go('products', 'Polo Shirts')}>Polo Shirts</button>
+      <button onclick={() => go('products', 'Hats & Caps')}>Hats &amp; Caps</button>
     </div>
   </div>
-  <div class="shell footer-bottom"><span>© 2025 C-TEES. All rights reserved.</span><span>Made for ideas worth wearing.</span></div>
+  <div class="shell footer-bottom"><span>© {new Date().getFullYear()} C-TEES. All rights reserved.</span><span>Made for ideas worth wearing.</span></div>
 </footer>

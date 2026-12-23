@@ -2,7 +2,7 @@
   import { enhance } from '$app/forms'
   import Button from '#lib/components/Button.svelte'
   import Icon from '#lib/components/Icon.svelte'
-  import { site } from '#lib/site.ts'
+  import { phoneLink, site } from '#lib/site.ts'
 
   let { form } = $props()
   let sending = $state(false)
@@ -21,8 +21,8 @@
     return () => clearInterval(timer)
   })
   const details = [
-    ['Phone', site.phone],
-    ['Email', site.email],
+    ['Phone', site.phone, phoneLink],
+    ['Email', site.email, `mailto:${site.email}`],
     ['Studio', site.studio],
     ['Hours', site.hours],
   ]
@@ -46,8 +46,12 @@
     <div class="contact-details">
       <h2>We’d love to hear from you.</h2>
       <p>Send a message and our team will respond within one business day.</p>
-      {#each details as [a, b] (a)}
-        <div><span>{a}</span><b>{b}</b></div>
+      {#each details as [label, value, href] (label)}
+        <div>
+          <span>{label}</span><b>
+            {#if href}<a {href}>{value}</a>{:else}{value}{/if}
+          </b>
+        </div>
       {/each}
       <a class="whatsapp" href={site.whatsapp}>Chat with us on WhatsApp <Icon name="arrow" /></a>
     </div>
@@ -91,7 +95,9 @@
           {/each}
           <label class="field full">
             <span>Message</span>
-            <textarea name="message" required placeholder="Tell us a little about what you need…" aria-invalid={!!form?.errors?.message}>{form?.values?.message ?? ''}</textarea>
+            <textarea name="message" required placeholder="Tell us a little about what you need…" aria-invalid={!!form?.errors?.message}
+              >{form?.values?.message ?? ''}</textarea
+            >
             {#if form?.errors?.message}<small class="field-error">{form.errors.message}</small>{/if}
           </label>
           <!-- Spam trap: hidden from people, often filled in by bots. -->

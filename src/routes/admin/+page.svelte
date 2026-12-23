@@ -1,167 +1,215 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
+  import { goto } from '$app/navigation'
+  import { page } from '$app/state'
   import Button from '#lib/components/Button.svelte'
   import Icon from '#lib/components/Icon.svelte'
   import Modal from '#lib/components/Modal.svelte'
+  import OrderCalendar from '#lib/components/OrderCalendar.svelte'
+  import OrderDetails from '#lib/components/OrderDetails.svelte'
   import ProductForm from '#lib/components/ProductForm.svelte'
-  import type { AdminProduct } from '#lib/data.ts'
+  import ProductGrid from '#lib/components/ProductGrid.svelte'
   import {
-    colourSummary,
-    deliveryEstimate,
-    itemPricing,
+    isLate,
     money,
+    needsAction,
+    needsArtwork,
+    needsDesign,
+    orderPieces,
     orderStatuses,
-    paymentMethodLabels,
-    progressStages,
-    quantitySummary,
+    piecesThisWeek,
     shortDate,
     statusTone,
-    totalQty,
+    type StoredOrder,
   } from '#lib/data.ts'
+  import { downloadOrders } from '#lib/orders-csv.ts'
+  import type { SubmitFunction } from '$app/forms'
 
   let { data, form } = $props()
   const orders = $derived(data.orders)
   const products = $derived(data.products)
   const categories = $derived(data.categories)
+  const tab = $derived(page.url.searchParams.get('tab') === 'products' ? 'products' : 'orders')
+  const list = $derived(page.url.searchParams.get('view') === 'list')
+
+  const thisWeek = $derived(piecesThisWeek(orders))
+  // Orders: `filter` is one of these two, 'all' or an order status.
+  const special: Record<string, (o: StoredOrder) => boolean> = {
+    'Needs action': needsAction,
+    Unpaid: (o) => o.paymentStatus !== 'Paid' && o.status !== 'Cancelled',
+  }
+  const matches = (o: StoredOrder, name: string) => name === 'all' || (special[name]?.(o) ?? o.status === name)
+  const count = (name: string) => orders.filter((o) => matches(o, name)).length
+  const tiles = [
+    ['Order Received', 'New'],
+    ['Needs action', 'Needs action'],
+    ['In Production', 'In production'],
+    ['Unpaid', 'Unpaid'],
+  ]
+  let filter = $state('all')
+  let search = $state('')
+  let sort = $state<'newest' | 'due'>('newest')
+
+  const searched = (o: StoredOrder, text: string) => {
+    const { name, organisation, email, phone } = o.customer
+    const digits = text.replace(/\D/g, '').replace(/^0/, '')
+    return (
+      [o.reference, name, organisation, email].some((x) => x.toLowerCase().includes(text)) ||
+      (digits.length > 2 && /^[\d\s()+-]+$/.test(text) && phone.replace(/\D/g, '').includes(digits))
+    )
+  }
+  const shown = $derived.by(() => {
+    const text = search.trim().toLowerCase()
+    const list = orders.filter((o) => matches(o, filter) && (!text || searched(o, text)))
+    return sort === 'due' ? list.sort((a, b) => (a.estimatedDelivery ?? '9999').localeCompare(b.estimatedDelivery ?? '9999')) : list
+  })
+  const showAll = () => {
+    filter = 'all'
+    search = ''
+  }
+
+  let viewRef = $state<string | null>(null)
+  const view = $derived(orders.find((o) => o.reference === viewRef) ?? null)
+
+  // Products. `&edit=<id>` and `&add` open the product form, so the back button returns to the catalogue.
+  const productsLink = `${resolve('/admin')}?tab=products`
+  const adding = $derived(page.url.searchParams.has('add'))
+  const editing = $derived(products.find((p) => p.id === page.url.searchParams.get('edit')) ?? null)
+  const inShop = $derived(products.filter((p) => p.active).length)
+  let pickedProduct = $state<string | null>(null)
   let newCategory = $state('')
   let categoryBusy = $state(false)
-  const productCount = (category: string) => products.filter((p) => p.category === category).length
-  // The change waiting for a yes in a confirmation modal; confirming submits its form.
-  let confirming = $state.raw<{ kind: 'payment' | 'cancel' | 'category'; form: HTMLFormElement; category?: string } | null>(null)
   let saving = $state(false)
-  const ask = (kind: 'payment' | 'cancel' | 'category', e: MouseEvent & { currentTarget: HTMLButtonElement }, category?: string) =>
-    (confirming = { kind, form: e.currentTarget.form!, category })
-  // Keeps the order modal open and the form values as they are after status/payment changes.
-  const keepOpen = () => {
+  let confirming = $state.raw<{ form: HTMLFormElement; category: string } | null>(null)
+  const productCount = (category: string) => products.filter((p) => p.category === category).length
+  const deleting: SubmitFunction = () => {
     saving = true
-    return async ({ update }: { update: (opts?: { reset?: boolean }) => Promise<void> }) => {
+    return async ({ update }) => {
       confirming = null
       try {
-        await update({ reset: false })
+        await update({ reset: false, navigate: false })
       } finally {
         saving = false
       }
     }
   }
-  let viewRef = $state<string | null>(null)
-  let tab = $state<'orders' | 'products'>('orders')
-  // undefined: closed, null: adding a new product, otherwise the product being edited.
-  let editing = $state<AdminProduct | null | undefined>(undefined)
-
-  const view = $derived(orders.find((o) => o.reference === viewRef) ?? null)
-  // The stage picked in the dropdown; goes back to the order's own status when the order changes.
-  let nextStatus = $derived(view?.status)
-  const totalPieces = (o: (typeof orders)[number]) => o.items.reduce((sum, x) => sum + totalQty(x), 0)
-  const counts = $derived(orderStatuses.map((x) => [x, orders.filter((o) => o.status === x).length] as const))
-  const settings = ['Print position charges', 'Design assistance fee', 'Quantity discounts', 'Available colours & sizes']
-
-  const hour = new Date().getHours()
-  const timeOfDay = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
-  const firstName = $derived(data.adminName.split(/\s+/)[0])
-  const greeting = $derived(firstName ? `${timeOfDay}, ${firstName}.` : `${timeOfDay}.`)
-  const initials = $derived(
-    data.adminName
-      ? data.adminName
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((part) => part[0])
-          .join('')
-          .toUpperCase()
-      : data.adminEmail.slice(0, 2).toUpperCase(),
-  )
 </script>
 
-<svelte:window
-  onkeydown={(e) => {
-    if (e.key !== 'Escape') return
-    viewRef = null
-    editing = undefined
-  }}
-/>
+<svelte:head><title>{tab === 'orders' ? 'Orders' : 'Products'} · C-TEES admin</title></svelte:head>
 
 <main class="admin-page">
-  <div class="shell admin-head">
-    <div>
-      <span class="eyebrow">ADMIN</span>
-      <h1>{greeting}</h1>
-      <p>Here is what is happening with C-Tees orders.</p>
-    </div>
-    <form method="POST" action="?/logout" use:enhance>
-      <div class="admin-avatar" title={data.adminName ? `${data.adminName} (${data.adminEmail})` : data.adminEmail}>{initials}</div>
-      <a class="admin-signout" href="/admin/profile">Edit profile</a>
-      <button class="admin-signout" type="submit">Sign out</button>
-    </form>
-  </div>
-  <div class="shell admin-tabs">
-    <button class={tab === 'orders' ? 'active' : ''} onclick={() => (tab = 'orders')}>Order management</button>
-    <button class={tab === 'products' ? 'active' : ''} onclick={() => (tab = 'products')}>Product management</button>
-  </div>
   {#if tab === 'orders'}
     <div class="shell">
-      <div class="stat-grid">
-        <div><span>Total orders</span><b>{orders.length}</b><small>All time</small></div>
-        {#each counts as [x, n] (x)}
-          <div><span>{x}</span><b>{n}</b><small>Current</small></div>
-        {/each}
+      <div class="admin-head orders-head">
+        <h1>
+          {thisWeek
+            ? `${thisWeek.toLocaleString('en-NG')} ${thisWeek === 1 ? 'piece' : 'pieces'} still to deliver this week`
+            : 'Nothing left to deliver this week'}
+        </h1>
+        <nav class="view-switch" class:list aria-label="Orders view" data-sveltekit-reset="false">
+          <a href={resolve('/admin')} aria-current={list ? undefined : 'page'}>Calendar</a>
+          <a href="{resolve('/admin')}?view=list" aria-current={list ? 'page' : undefined}>List</a>
+        </nav>
       </div>
-      <section class="admin-card">
-        <div class="admin-card-title">
-          <div>
-            <h2>Recent orders</h2>
-            <p>Review and manage incoming custom orders.</p>
+      <!-- Both views stay loaded: switching is only an animation, and each keeps its place. -->
+      <div class="view-stack">
+        <div class="cal-view" inert={list}><OrderCalendar {orders} open={(reference) => (viewRef = reference)} /></div>
+        <div class="list-view" inert={!list}>
+          <div class="stat-grid">
+            {#each tiles as [name, label] (name)}
+              <button aria-pressed={filter === name} onclick={() => (filter = filter === name ? 'all' : name)}>
+                <b>{count(name)}</b><span>{label}</span>
+              </button>
+            {/each}
           </div>
-          <button>Export list</button>
+          <section class="admin-card">
+            <div class="order-tools">
+              <label class="search-box">
+                <Icon name="search" />
+                <input type="search" bind:value={search} placeholder="Name, phone or reference" aria-label="Search orders by name, phone, email or reference" />
+              </label>
+              <select bind:value={filter} aria-label="Show">
+                <option value="all">All orders ({orders.length})</option>
+                {#each [...Object.keys(special), ...orderStatuses] as name (name)}<option value={name}>{name} ({count(name)})</option>{/each}
+              </select>
+              <select bind:value={sort} aria-label="Sort by">
+                <option value="newest">Newest first</option>
+                <option value="due">Due soonest</option>
+              </select>
+              <Button variant="secondary" onclick={() => downloadOrders(shown)} disabled={!shown.length}><Icon name="download" /> Export orders</Button>
+            </div>
+            {#if shown.length}
+              <table class="orders-table">
+                <thead>
+                  <tr><th>Order</th><th>Customer</th><th>Pieces</th><th>Due</th><th>Total</th><th>Payment</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                  {#each shown as o (o.reference)}
+                    <tr>
+                      <td class="cell-ref">
+                        <button class="row-link" onclick={() => (viewRef = o.reference)}>{o.reference}</button><small>Placed {shortDate(o.date)}</small>
+                      </td>
+                      <td class="cell-customer">
+                        <b>{o.customer.name}</b>{#if o.customer.organisation}<small>{o.customer.organisation}</small>{/if}
+                      </td>
+                      <td class="cell-pieces">{orderPieces(o)}<span class="phone-only">&nbsp;pieces</span></td>
+                      <td class="cell-due">
+                        {#if o.estimatedDelivery}<span class="phone-only">Due&nbsp;</span>{shortDate(o.estimatedDelivery)}{:else}<span class="phone-only">
+                            No due date
+                          </span>{/if}
+                      </td>
+                      <td class="cell-total"><b>{money(o.total)}</b></td>
+                      <td class="cell-payment"><span class="status {o.paymentStatus === 'Paid' ? 'done' : 'unpaid'}">{o.paymentStatus}</span></td>
+                      <td class="cell-status">
+                        <span class="status {statusTone(o.status)}">{o.status}</span>
+                        {#if isLate(o)}<span class="flag late">Late</span>{/if}
+                        {#if needsArtwork(o)}<span class="flag">Needs artwork</span>{/if}
+                        {#if needsDesign(o)}<span class="flag">Design help</span>{/if}
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            {:else if orders.length}
+              <div class="empty-state">
+                <b>No orders match</b>
+                <p>Try another search or filter.</p>
+                <Button variant="secondary" onclick={showAll}>Show all orders</Button>
+              </div>
+            {:else}
+              <div class="empty-state">
+                <b>No orders yet</b>
+                <p>Submitted orders will appear here automatically.</p>
+              </div>
+            {/if}
+          </section>
         </div>
-        {#if orders.length}
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Reference</th><th>Customer</th><th>Date</th><th>Products</th><th>Estimated total</th><th>Payment</th><th>Status</th><th></th></tr>
-              </thead>
-              <tbody>
-                {#each orders as o (o.reference)}
-                  <tr>
-                    <td><b>{o.reference}</b></td>
-                    <td>{o.customer.name}</td>
-                    <td>{new Date(o.date).toLocaleDateString('en-NG')}</td>
-                    <td>{o.items.length}</td>
-                    <td><b>{money(o.total)}</b></td>
-                    <td><span class="status {o.paymentStatus === 'Paid' ? 'done' : 'new'}">{o.paymentStatus}</span></td>
-                    <td><span class="status {statusTone(o.status)}">{o.status}</span></td>
-                    <td><button class="view-btn" onclick={() => (viewRef = o.reference)}>View details</button></td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        {:else}
-          <div class="empty-state"><b>No orders yet</b><p>Submitted orders will appear here automatically.</p></div>
-        {/if}
-      </section>
+      </div>
+    </div>
+  {:else if adding || editing}
+    <div class="shell">
+      <div class="admin-head orders-head"><h1>{editing?.name ?? 'Add a product'}</h1></div>
+      {#key editing?.id}
+        <ProductForm
+          product={editing}
+          {categories}
+          back={productsLink}
+          saved={(id) => {
+            pickedProduct = id
+            goto(productsLink)
+          }}
+        />
+      {/key}
     </div>
   {:else}
     <div class="shell">
-      <section class="admin-card">
-        <div class="admin-card-title">
-          <div>
-            <h2>Products</h2>
-            <p>Manage catalogue availability and base pricing.</p>
-          </div>
-          <Button onclick={() => (editing = null)}><Icon name="plus" /> Add product</Button>
-        </div>
-        <div class="admin-products">
-          {#each products as p (p.id)}
-            <div>
-              <img src={p.image} alt="" />
-              <div><b>{p.name}</b><span>{p.category} · {p.colors.length} colours</span></div>
-              <strong>{money(p.price)}</strong>
-              <span class="status {p.active ? 'done' : 'new'}">{p.active ? 'Active' : 'Hidden'}</span>
-              <button class="view-btn" onclick={() => (editing = p)}>Edit</button>
-            </div>
-          {/each}
-        </div>
-      </section>
-      <section class="admin-card">
+      <div class="admin-head orders-head products-head">
+        <h1>{inShop} {inShop === 1 ? 'product' : 'products'} in the shop</h1>
+        <a class="btn btn-primary" href="{productsLink}&add"><Icon name="plus" /> Add product</a>
+      </div>
+      <ProductGrid {products} {categories} bind:picked={pickedProduct} editLink={(id) => `${productsLink}&edit=${encodeURIComponent(id)}`} />
+      <section class="admin-card" id="categories">
         <div class="admin-card-title">
           <div>
             <h2>Categories</h2>
@@ -170,21 +218,17 @@
         </div>
         <div class="admin-categories">
           {#each categories as c (c)}
-            {@const count = productCount(c)}
-            <form
-              method="POST"
-              action="?/deleteCategory"
-              use:enhance={keepOpen}
-            >
+            {@const used = productCount(c)}
+            <form method="POST" action="?/deleteCategory" use:enhance={deleting}>
               <input type="hidden" name="name" value={c} />
               <b>{c}</b>
-              <span>{count} {count === 1 ? 'product' : 'products'}</span>
+              <span>{used} {used === 1 ? 'product' : 'products'}</span>
               <button
                 class="view-btn"
                 type="button"
-                onclick={(e) => ask('category', e, c)}
-                disabled={count > 0 || categoryBusy || saving}
-                title={count > 0 ? 'Move or delete its products first' : `Delete ${c}`}
+                onclick={(e) => (confirming = { form: e.currentTarget.form!, category: c })}
+                disabled={used > 0 || categoryBusy || saving}
+                title={used > 0 ? 'Move or delete its products first' : `Delete ${c}`}
                 aria-label="Delete {c}"
               >
                 <Icon name="trash" />
@@ -199,7 +243,7 @@
               categoryBusy = true
               return async ({ result, update }) => {
                 categoryBusy = false
-                await update({ reset: result.type === 'success' })
+                await update({ reset: result.type === 'success', navigate: false })
                 if (result.type === 'success') newCategory = ''
               }
             }}
@@ -213,130 +257,21 @@
           {#if form?.categoryError}<div class="errors"><p>{form.categoryError}</p></div>{/if}
         </div>
       </section>
-      <section class="admin-card settings-grid">
-        {#each settings as x (x)}
-          <button><b>{x}</b><span>Configure catalogue settings →</span></button>
-        {/each}
-      </section>
-    </div>
-  {/if}
-  {#if editing !== undefined}
-    <ProductForm product={editing} {categories} close={() => (editing = undefined)} />
-  {/if}
-  {#if view}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (Escape closes the modal via the window handler) -->
-    <div class="modal-backdrop" onclick={() => (viewRef = null)}>
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="order-modal" onclick={(e) => e.stopPropagation()}>
-        <button class="modal-close" onclick={() => (viewRef = null)} aria-label="Close"><Icon name="close" /></button>
-        <span class="eyebrow">ORDER DETAILS</span>
-        <h2>{view.reference}</h2>
-        <div class="modal-customer">
-          <div><span>Customer</span><b>{view.customer.name}</b><small>{view.customer.email}<br />{view.customer.phone}</small></div>
-          <div>
-            <span>Delivery</span><b>{view.customer.location}</b>
-            <small>
-              {view.estimatedDelivery
-                ? `Estimated ${totalPieces(view) > 10 ? 'from ' : 'by '}${shortDate(view.estimatedDelivery)}`
-                : deliveryEstimate(totalPieces(view)).label}
-            </small>
-          </div>
-        </div>
-        <div class="modal-controls">
-          <form method="POST" action="?/status" use:enhance={keepOpen}>
-            <input type="hidden" name="id" value={view.id} />
-            <label class="field">
-              <span>Order status</span>
-              <select name="status" bind:value={nextStatus}>
-                {#each progressStages as x (x)}<option>{x}</option>{/each}
-                {#if view.status === 'Cancelled'}<option>Cancelled</option>{/if}
-              </select>
-            </label>
-            <Button type="submit" disabled={saving || nextStatus === view.status}>Update status</Button>
-          </form>
-          <form method="POST" action="?/payment" use:enhance={keepOpen}>
-            <input type="hidden" name="id" value={view.id} />
-            <input type="hidden" name="paymentStatus" value={view.paymentStatus === 'Paid' ? 'Not paid' : 'Paid'} />
-            <div class="field">
-              <span>Payment{view.paymentMethod ? ` · ${paymentMethodLabels[view.paymentMethod]}` : ''}</span>
-              <b class="payment-state {view.paymentStatus === 'Paid' ? 'paid' : ''}">{view.paymentStatus}</b>
-            </div>
-            <button type="button" class="btn btn-secondary" onclick={(e) => ask('payment', e)} disabled={saving}>
-              {view.paymentStatus === 'Paid' ? 'Mark as not paid' : 'Mark as paid'}
-            </button>
-          </form>
-          {#if view.status !== 'Cancelled'}
-            <form class="cancel-order" method="POST" action="?/status" use:enhance={keepOpen}>
-              <input type="hidden" name="id" value={view.id} />
-              <input type="hidden" name="status" value="Cancelled" />
-              <button type="button" onclick={(e) => ask('cancel', e)} disabled={saving}>Cancel this order</button>
-            </form>
-          {/if}
-        </div>
-        {#if form?.message}<div class="errors"><p>{form.message}</p></div>{/if}
-        {#each view.items as x (x.uid)}
-          <div class="modal-item">
-            <img src={x.product.image} alt="" />
-            <div>
-              <h3>{x.product.name}</h3>
-              <p>{colourSummary(x)} · {totalQty(x)} pieces<br />{quantitySummary(x)}<br />{x.positions.join(', ')}</p>
-              {#if x.designNotes}<p><b>Notes:</b> {x.designNotes}</p>{/if}
-              {#each x.files as f (f.path)}
-                <a class="view-btn" href="/admin/files/{f.path}" data-sveltekit-reload>Download {f.name}</a>
-              {/each}
-            </div>
-            <b>{money(itemPricing(x).total)}</b>
-          </div>
-        {/each}
-        <div class="modal-total"><span>Estimated total</span><b>{money(view.total)}</b></div>
-        {#if view.events.length}
-          <ol class="modal-history">
-            {#each view.events.toReversed() as e, i (i)}<li><b>{e.status}</b><span>{shortDate(e.date)}</span></li>{/each}
-          </ol>
-        {/if}
-      </div>
     </div>
   {/if}
 </main>
 
-{#if confirming?.kind === 'category'}
+{#if view}
+  {#key view.reference}
+    <OrderDetails order={view} emailsCustomers={data.emailsCustomers} close={() => (viewRef = null)} />
+  {/key}
+{/if}
+{#if confirming}
   <Modal title="Delete this category?" icon="trash" tone="danger" busy={saving} close={() => (confirming = null)}>
     <p><b>{confirming.category}</b> will be removed from the catalogue. No products use it.</p>
-    {#snippet actions()}{@render confirmButtons('Keep category', 'Delete category', true)}{/snippet}
-  </Modal>
-{:else if confirming && view}
-  {@const cancelling = confirming.kind === 'cancel'}
-  {@const paid = view.paymentStatus === 'Paid'}
-  <Modal
-    title={cancelling ? 'Cancel this order?' : paid ? 'Mark as not paid?' : 'Mark as paid?'}
-    icon={cancelling ? 'close' : 'card'}
-    tone={cancelling || paid ? 'danger' : 'success'}
-    busy={saving}
-    close={() => (confirming = null)}
-  >
-    <p>
-      {#if cancelling}
-        The customer will see this order as cancelled on Track Order.
-        {#if paid}It’s already paid, and cancelling doesn’t refund it. Send any refund separately.{/if}
-      {:else if paid}
-        The customer will be asked to pay for this order again on Track Order.
-      {:else}
-        Only do this once you’ve received the money. Paystack payments are marked as paid automatically.
-      {/if}
-    </p>
-    <div class="dialog-total"><span>Order reference</span><b>{view.reference}</b></div>
-    <div class="dialog-total"><span>Order total</span><b>{money(view.total)}</b></div>
     {#snippet actions()}
-      {@render confirmButtons(
-        cancelling ? 'Keep order' : 'Go back',
-        cancelling ? 'Cancel order' : paid ? 'Mark as not paid' : 'Mark as paid',
-        cancelling || paid,
-      )}
+      <Button variant="secondary" onclick={() => (confirming = null)} disabled={saving}>Keep category</Button>
+      <Button variant="danger" onclick={() => confirming?.form.requestSubmit()} disabled={saving}>{saving ? 'Saving…' : 'Delete category'}</Button>
     {/snippet}
   </Modal>
 {/if}
-
-{#snippet confirmButtons(no: string, yes: string, danger: boolean)}
-  <Button variant="secondary" onclick={() => (confirming = null)} disabled={saving}>{no}</Button>
-  <Button variant={danger ? 'danger' : 'primary'} onclick={() => confirming?.form.requestSubmit()} disabled={saving}>{saving ? 'Saving…' : yes}</Button>
-{/snippet}
