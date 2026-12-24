@@ -21,10 +21,6 @@
     | 'phone'
     | 'mail'
     | 'chat'
-    | 'shirt'
-    | 'brush'
-    | 'receipt'
-    | 'person'
   let { name }: { name: IconName } = $props()
 </script>
 
@@ -73,13 +69,5 @@
     <rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" />
   {:else if name === 'chat'}
     <path d="M4 20l1.3-4A8 8 0 1 1 8.5 19L4 20Z" />
-  {:else if name === 'shirt'}
-    <path d="M8 4 3 7l2 5 2-1v9h10v-9l2 1 2-5-5-3c-1 2-2 3-4 3S9 6 8 4Z" />
-  {:else if name === 'brush'}
-    <path d="M4 20c3 0 5-1 5-4a3 3 0 0 1 3-3l8-8-1-1-8 8M12 13l-1-1M9 16l-1-2" />
-  {:else if name === 'receipt'}
-    <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3ZM9 8h6M9 12h6" />
-  {:else if name === 'person'}
-    <circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3-6 8-6s8 2 8 6" />
   {/if}
 </svg>

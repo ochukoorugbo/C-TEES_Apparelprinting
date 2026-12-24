@@ -195,12 +195,6 @@ export const discountBands = discountTiers.map(({ from, rate }, i) => ({
   rate,
 }))
 
-/** The next discount and how many more pieces reach it, or undefined at the best one. */
-export const nextDiscount = (pieces: number) => {
-  const tier = discountTiers.find(({ from }) => pieces < from && from > 1)
-  return tier && { more: tier.from - pieces, rate: tier.rate }
-}
-
 /** Whether the shop still needs the customer's artwork for this item. */
 export const awaitingArtwork = (item: OrderItem) => item.designType === 'upload' && item.files.length === 0
 
@@ -283,8 +277,7 @@ export const whatsappLink = (phone: string, text: string) => {
 }
 
 export function newItem(product: Product): OrderItem {
-  // Starts empty: the customer adds pieces to the colours they want.
-  const sizes = () => Object.fromEntries(product.sizes.map((s) => [s, 0]))
+  const sizes = () => Object.fromEntries(product.sizes.map((s, i) => [s, i === 0 ? 1 : 0]))
   return {
     uid: `${Date.now()}-${Math.random()}`,
     product,

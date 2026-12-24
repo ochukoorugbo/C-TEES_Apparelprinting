@@ -1,13 +1,10 @@
 <script lang="ts">
-  import { tick, type ComponentProps } from 'svelte'
-  import { prefersReducedMotion } from 'svelte/motion'
-  import { fade, slide } from 'svelte/transition'
+  import { tick } from 'svelte'
   import { cart, drafts, withItem } from '#lib/cart.svelte.ts'
   import { rememberOrder } from '#lib/recent-orders.ts'
   import {
     artworkExtensions,
     awaitingArtwork,
-    colourImage,
     colourSummary,
     designAssistFee,
     itemImage,
@@ -16,7 +13,6 @@
     maxArtworkBytes,
     money,
     newItem,
-    nextDiscount,
     printingRate,
     printPositions,
     quantitySummary,
@@ -34,10 +30,7 @@
   import Button from './Button.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
-  import OptionRow from './OptionRow.svelte'
-  import OrderSteps from './OrderSteps.svelte'
   import QuantityRow from './QuantityRow.svelte'
-  import ShirtDiagram from './ShirtDiagram.svelte'
   import SummaryPanel from './SummaryPanel.svelte'
 
   let {
@@ -88,13 +81,7 @@
   // Fixed when the modal opens: the cart is emptied just before leaving for Paystack.
   let payTotal = $state(0)
 
-  const steps: ComponentProps<typeof OrderSteps>['steps'] = [
-    { label: 'Specifications', icon: 'shirt' },
-    { label: 'Design', icon: 'brush' },
-    { label: 'Summary', icon: 'receipt' },
-    { label: 'Your details', icon: 'person' },
-    { label: 'Payment', icon: 'card' },
-  ]
+  const steps = ['Specifications', 'Design', 'Summary', 'Your details', 'Payment']
   const customerFields: {
     key: keyof Customer
     label: string
@@ -121,27 +108,6 @@
   const orderTotal = $derived(currentItems.reduce((s, x) => s + itemPricing(x).total, 0))
   const orderPieces = $derived(currentItems.reduce((s, x) => s + totalQty(x), 0))
   const variants = $derived(itemVariants(item))
-  // The colour whose photo and sizes are showing; the first one ordered until the customer clicks another.
-  let clickedColour = $state('')
-  const shownColour = $derived(
-    (item.product.colors.find((c) => c.name === clickedColour) ?? item.product.colors.find((c) => c.name === variants[0].color) ?? item.product.colors[0]).name,
-  )
-  // Its row can be closed too, by clicking it again.
-  let rowClosed = $state(false)
-  // The open question on the Design step.
-  type DesignRow = 'positions' | 'artwork' | 'notes'
-  let openRow = $state<DesignRow | null>('positions')
-  const toggleOption = (row: DesignRow) => (openRow = openRow === row ? null : row)
-  // Hats have no sleeves to draw, so they show their photo instead.
-  const hasSleeves = $derived(!/\b(hat|cap)s?\b/i.test(item.product.category))
-  const artworkSummary = $derived.by(() => {
-    if (uploading) return `Uploading ${uploading} ${uploading === 1 ? 'file' : 'files'}…`
-    const files = item.files.map((f) => f.name).join(', ')
-    if (item.designType === 'assist') return files ? `Design help · ${files}` : 'Design help'
-    return files || (item.artworkLater ? 'You’ll send it later' : 'Nothing uploaded yet')
-  })
-  const itemPrice = $derived(itemPricing(item))
-  const discount = $derived(nextDiscount(itemPrice.qty))
 
   /** Changes the item being customised. It stays a draft until the design step is finished; the cart keeps its own copy. */
   const update = (patch: Partial<OrderItem>) => {
@@ -168,42 +134,24 @@
   const startOver = () => {
     drafts.clear(item.uid)
     item = savedItem(item.product)
-    clickedColour = ''
-    rowClosed = false
-    openRow = 'positions'
     resumed = false
   }
 
   const setVariants = (nextVariants: ColourVariant[]) => update({ variants: nextVariants, color: nextVariants[0].color, sizes: nextVariants[0].sizes })
 
-  const colourQuantity = (color: string, size: string) => variants.find((variant) => variant.color === color)?.sizes[size] ?? 0
-
-  /** Opens a colour's row, or closes it if it's open. Only one is open at a time. */
-  const toggleRow = (color: string) => {
-    rowClosed = color === shownColour && !rowClosed
-    clickedColour = color
-  }
-  const motion = (duration: number) => ({ duration: prefersReducedMotion.current ? 0 : duration })
-  /** Closing the row above can move the opened one out of view. */
-  const keepInView = (e: Event & { currentTarget: HTMLElement }) =>
-    e.currentTarget.parentElement?.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion.current ? 'instant' : 'smooth' })
-
-  const removeColour = (color: string) => {
-    clickedColour = color
-    const left = variants.filter((variant) => variant.color !== color)
-    setVariants(left.length ? left : newItem(item.product).variants!)
+  const toggleColour = (color: string) => {
+    const selected = variants.some((variant) => variant.color === color)
+    setVariants(
+      selected
+        ? variants.length === 1
+          ? variants
+          : variants.filter((variant) => variant.color !== color)
+        : [...variants, { color, sizes: Object.fromEntries(item.product.sizes.map((size) => [size, 0])) }],
+    )
   }
 
-  /** Sets how many of a size are wanted in a colour. Colours join the order with their first piece and leave with their last. */
-  const setQuantity = (color: string, size: string, quantity: number) => {
-    clickedColour = color
-    const all = item.product.colors.map((c) => ({
-      color: c.name,
-      sizes: Object.fromEntries(item.product.sizes.map((x) => [x, c.name === color && x === size ? quantity : colourQuantity(c.name, x)])),
-    }))
-    const wanted = all.filter((variant) => sumSizes(variant.sizes) > 0)
-    setVariants(wanted.length ? wanted : all.filter((variant) => variant.color === color))
-  }
+  const updateVariantQuantity = (color: string, size: string, quantity: number) =>
+    setVariants(variants.map((variant) => (variant.color === color ? { ...variant, sizes: { ...variant.sizes, [size]: quantity } } : variant)))
 
   const togglePosition = (p: string) => update({ positions: item.positions.includes(p) ? item.positions.filter((x) => x !== p) : [...item.positions, p] })
 
@@ -256,11 +204,8 @@
   }
 
   const next = () => {
-    if (step === 0 && totalQty(item) < 1) return showErrors(['Add at least one piece to continue.'])
-    if (step === 1 && item.positions.length < 1) {
-      openRow = 'positions'
-      return showErrors(['Select at least one print position.'])
-    }
+    if (step === 0 && totalQty(item) < 1) return showErrors(['Add at least one item to continue.'])
+    if (step === 1 && item.positions.length < 1) return showErrors(['Select at least one print position.'])
     if (step === 1 && uploading > 0) return showErrors(['Wait for your files to finish uploading.'])
     if (step === 1 && awaitingArtwork(item) && !item.artworkLater) return (askingForArtwork = true)
     if (step === 1) {
@@ -272,10 +217,8 @@
     if (step < 3) goToStep(step + 1)
   }
 
-  const uploadNow = async () => {
+  const uploadNow = () => {
     askingForArtwork = false
-    openRow = 'artwork'
-    await tick()
     fileInput?.click()
   }
   const sendArtworkLater = () => {
@@ -285,16 +228,12 @@
   }
   const getDesignHelp = () => {
     askingForArtwork = false
-    openRow = 'notes'
     update({ designType: 'assist' })
   }
 
   const editItem = (x: OrderItem) => {
     const draft = drafts.find(x.product.id)
     item = draft ? { ...draft, product: x.product } : x
-    clickedColour = ''
-    rowClosed = false
-    openRow = 'positions'
     resumed = !!draft
     goToStep(0)
   }
@@ -373,35 +312,6 @@
   }
 </script>
 
-{#snippet totalBox()}
-  <div class="spec-total">
-    <div class="spec-sum">
-      <div>
-        <span>{itemPrice.qty.toLocaleString('en-NG')} {itemPrice.qty === 1 ? 'piece' : 'pieces'}</span>
-        <strong>{money(itemPrice.total)}</strong>
-        {#if itemPrice.printing}
-          <span>
-            Includes printing in {item.positions.length}
-            {item.positions.length === 1 ? 'position' : 'positions'}{itemPrice.design ? ' and design help' : ''}
-          </span>
-        {/if}
-      </div>
-      <div class="spec-buttons">
-        {#if step > 0}<Button variant="secondary" onclick={() => goToStep(step - 1)}>Back</Button>{/if}
-        <Button onclick={next}>Continue <Icon name="arrow" /></Button>
-      </div>
-    </div>
-    {#if currentItems.length > 1}<p>With the rest of your order: <b>{money(orderTotal)}</b></p>{/if}
-    {#if step === 0}
-      <p class="spec-nudge">
-        {discount
-          ? `Add ${discount.more} ${itemPrice.qty ? 'more' : 'pieces'} to get ${Math.round(discount.rate * 100)}% off the apparel price`
-          : 'You have our best discount'}
-      </p>
-    {/if}
-  </div>
-{/snippet}
-
 <svelte:window {onpageshow} {ondragover} ondrop={ondragover} />
 
 {#if submitted}
@@ -426,181 +336,123 @@
       <button onclick={exit}>← Back to products</button>
       <span>Customising <b>{item.product.name}</b></span>
     </div>
-    <OrderSteps {steps} {step} go={goToStep} />
-    <div class="shell config-layout" class:wide={step < 2}>
-      <section class="config-card" class:plain={step < 2} bind:this={heading}>
+    <div class="shell progress">
+      {#each steps as label, i (label)}
+        <button class={i === step ? 'active' : i < step ? 'done' : ''} onclick={() => i < step && goToStep(i)}>
+          <span>{i < step ? '✓' : i + 1}</span><b>{label}</b>
+        </button>
+      {/each}
+    </div>
+    <div class="shell config-layout">
+      <section class="config-card" bind:this={heading}>
         {#if step === 0}
-          {@const shown = item.product.colors.find((c) => c.name === shownColour)}
+          <div class="config-title">
+            <span>STEP 1 OF 5</span>
+            <h2 tabindex="-1">Product Specifications</h2>
+            <p>Choose your colour and tell us how many of each size you need.</p>
+          </div>
+          <div class="selected-product">
+            <img src={item.product.image} alt="" />
+            <div>
+              <span>{item.product.category}</span>
+              <h3>{item.product.name}</h3>
+              <p>{money(item.product.price)} per piece</p>
+            </div>
+          </div>
           {#if resumed}
             <p class="notice resumed">We kept your unfinished choices. <button onclick={startOver}>Start over</button></p>
           {/if}
-          <div class="spec">
-            <div class="spec-photo">
-              {#key colourImage(item.product, shownColour)}
-                <div class="spec-main">
-                  <img
-                    in:fade={motion(260)}
-                    src={colourImage(item.product, shownColour)}
-                    alt={shown?.image ? `${item.product.name} in ${shownColour}` : item.product.name}
-                  />
-                </div>
-              {/key}
-              {#if !shown?.image}<p>We don’t have a photo of {shownColour} yet, so this one may show another colour.</p>{/if}
+          <fieldset>
+            <legend>Product colours <small>{variants.length} selected</small></legend>
+            <div class="swatches">
+              {#each item.product.colors as c (c.name)}
+                <button class={variants.some((variant) => variant.color === c.name) ? 'selected' : ''} onclick={() => toggleColour(c.name)}>
+                  <i style:background={c.hex}></i>{c.name}
+                </button>
+              {/each}
             </div>
-            <div class="spec-order">
-              <div class="spec-title">
-                <h2 tabindex="-1">{item.product.name}</h2>
-                <p>{money(item.product.price)} a piece, before printing</p>
-              </div>
-              <div class="spec-colours">
-                <h3>{item.product.colors.length > 1 ? 'Open a colour and add your sizes' : 'Add your sizes'}</h3>
-                {#if item.product.colors.length > 1}<p class="spec-help">You can order more than one colour.</p>{/if}
-                {#each item.product.colors as c, i (c.name)}
-                  {@const sizes = item.product.sizes.filter((size) => colourQuantity(c.name, size) > 0)}
-                  {@const pieces = sizes.reduce((sum, size) => sum + colourQuantity(c.name, size), 0)}
-                  {@const open = c.name === shownColour && !rowClosed}
-                  <div class="spec-row" class:added={pieces} class:open>
-                    <button type="button" class="spec-row-head" aria-expanded={open} aria-controls="spec-sizes-{i}" onclick={() => toggleRow(c.name)}>
-                      {#if c.image}<img src={c.image} alt="" />{:else}<i style:background={c.hex}></i>{/if}
-                      <span class="spec-row-name">
-                        <b>{c.name}</b>
-                        {#if pieces}
-                          <span class="spec-pills">
-                            {#each sizes as size (size)}<span>{size} × {colourQuantity(c.name, size).toLocaleString('en-NG')}</span>{/each}
-                          </span>
-                        {/if}
-                      </span>
-                      <span class="spec-row-count">
-                        {pieces ? `${pieces.toLocaleString('en-NG')} ${pieces === 1 ? 'piece' : 'pieces'}` : open ? '' : 'Add'}
-                      </span>
-                    </button>
-                    {#if open}
-                      <div id="spec-sizes-{i}" class="spec-row-body" transition:slide={motion(260)} onintroend={keepInView}>
-                        <div class="spec-sizes">
-                          {#each item.product.sizes as size (size)}
-                            <QuantityRow
-                              {size}
-                              colour={c.name}
-                              value={colourQuantity(c.name, size)}
-                              change={(quantity) => setQuantity(c.name, size, quantity)}
-                            />
-                          {/each}
-                        </div>
-                        {#if pieces}<button type="button" class="spec-remove" onclick={() => removeColour(c.name)}>Remove {c.name}</button>{/if}
-                      </div>
-                    {/if}
+            <p class="selection-help">Select every colour you need, then set its size quantities below.</p>
+          </fieldset>
+          <fieldset>
+            <legend>Size &amp; quantity by colour <small>{totalQty(item)} total pieces</small></legend>
+            <div class="colour-quantity-groups">
+              {#each variants as variant (variant.color)}
+                {@const colour = item.product.colors.find((option) => option.name === variant.color)}
+                {@const variantTotal = sumSizes(variant.sizes)}
+                <section class="colour-quantity-group">
+                  <div class="colour-group-title">
+                    <div><i style:background={colour?.hex}></i><b>{variant.color}</b></div>
+                    <span>{variantTotal} {variantTotal === 1 ? 'piece' : 'pieces'}</span>
                   </div>
-                {/each}
-              </div>
-              {@render totalBox()}
-            </div>
-          </div>
-        {:else if step === 1}
-          <div class="spec">
-            <div class="spec-photo">
-              {#if hasSleeves}
-                <ShirtDiagram
-                  hex={item.product.colors.find((c) => c.name === shownColour)?.hex ?? '#F7F7F4'}
-                  positions={item.positions}
-                  toggle={togglePosition}
-                />
-                <p>Tap the shirt to choose where you want your print.</p>
-              {:else}
-                <div class="spec-main"><img src={colourImage(item.product, shownColour)} alt={item.product.name} /></div>
-              {/if}
-            </div>
-            <div class="spec-order">
-              <div class="spec-title">
-                <h2 tabindex="-1">Your design</h2>
-                <p>{item.product.name}, {itemPrice.qty.toLocaleString('en-NG')} {itemPrice.qty === 1 ? 'piece' : 'pieces'} in {colourSummary(item)}</p>
-              </div>
-              <div class="spec-colours">
-                <OptionRow
-                  title="Where should we print?"
-                  summary={item.positions.join(', ') || 'Choose at least one position'}
-                  open={openRow === 'positions'}
-                  toggle={() => toggleOption('positions')}
-                >
-                  <p class="spec-row-note">Choose as many as you like. Each adds {money(printingRate())} a piece.</p>
-                  <div class="position-grid">
-                    {#each printPositions as p (p)}
-                      <button
-                        type="button"
-                        class:selected={item.positions.includes(p)}
-                        aria-pressed={item.positions.includes(p)}
-                        onclick={() => togglePosition(p)}
-                      >
-                        <span>{item.positions.includes(p) ? '✓' : ''}</span>{p}
-                      </button>
+                  <div class="quantity-grid">
+                    {#each item.product.sizes as size (size)}
+                      <QuantityRow
+                        {size}
+                        colour={variant.color}
+                        value={variant.sizes[size] || 0}
+                        change={(quantity) => updateVariantQuantity(variant.color, size, quantity)}
+                      />
                     {/each}
                   </div>
-                </OptionRow>
-                <OptionRow title="Your artwork" summary={artworkSummary} open={openRow === 'artwork'} toggle={() => toggleOption('artwork')}>
-                  <div class="design-options">
-                    <button
-                      type="button"
-                      class:selected={item.designType === 'upload'}
-                      aria-pressed={item.designType === 'upload'}
-                      onclick={() => update({ designType: 'upload' })}
-                    >
-                      <span class="radio"></span><b>I have my design</b><small>Upload ready artwork for production.</small>
-                    </button>
-                    <button
-                      type="button"
-                      class:selected={item.designType === 'assist'}
-                      aria-pressed={item.designType === 'assist'}
-                      onclick={() => update({ designType: 'assist' })}
-                    >
-                      <span class="radio"></span><b>I need design assistance</b><small>Work with our designer. From {money(designAssistFee)}.</small>
-                    </button>
-                  </div>
-                  <label
-                    class="upload-zone"
-                    class:dragging={draggingFile}
-                    ondragover={(e) => (draggingFile = isFileDrag(e))}
-                    ondragleave={() => (draggingFile = false)}
-                    ondrop={dropFiles}
-                  >
-                    <Icon name="upload" />
-                    <b>
-                      {draggingFile
-                        ? 'Drop to upload'
-                        : item.designType === 'upload'
-                          ? 'Drop your artwork here, or browse'
-                          : 'Upload reference images (optional)'}
-                    </b>
-                    <span>PNG, JPG, PDF or SVG, up to 15 MB each</span>
-                    <input bind:this={fileInput} type="file" multiple accept={artworkExtensions.join(',')} onchange={chooseFiles} />
-                  </label>
-                  {#if uploading > 0}<p class="upload-status">Uploading {uploading} {uploading === 1 ? 'file' : 'files'}…</p>{/if}
-                  {#if item.files.length > 0}
-                    <div class="file-list">
-                      {#each item.files as f (f.path)}
-                        <div><span>{f.name}</span><button onclick={() => update({ files: item.files.filter((x) => x.path !== f.path) })}>Remove</button></div>
-                      {/each}
-                    </div>
-                  {/if}
-                </OptionRow>
-                <OptionRow
-                  title={item.designType === 'assist' ? 'Describe your design' : 'Instructions (optional)'}
-                  summary={item.designNotes.trim() || (item.designType === 'assist' ? 'Tell our designer what you want' : 'None added')}
-                  open={openRow === 'notes'}
-                  toggle={() => toggleOption('notes')}
-                >
-                  <textarea
-                    class="spec-notes"
-                    aria-label={item.designType === 'assist' ? 'Describe your design' : 'Instructions'}
-                    value={item.designNotes}
-                    oninput={(e) => update({ designNotes: e.currentTarget.value })}
-                    placeholder="Tell us about colours, placement, text or any important details…"></textarea>
-                  {#if item.designType === 'assist'}
-                    <p class="spec-row-note">We’ll share a digital proof for your approval before production begins.</p>
-                  {/if}
-                </OptionRow>
-              </div>
-              {@render totalBox()}
+                </section>
+              {/each}
             </div>
+          </fieldset>
+        {:else if step === 1}
+          <div class="config-title">
+            <span>STEP 2 OF 5</span>
+            <h2 tabindex="-1">Design Options</h2>
+            <p>Choose your print positions, then upload artwork or request design assistance.</p>
           </div>
+          <fieldset>
+            <legend>Print positions <small>Select all that apply</small></legend>
+            <p class="position-charge-note">Each selected print position adds {money(printingRate())} per piece.</p>
+            <div class="position-grid">
+              {#each printPositions as p (p)}
+                <button class={item.positions.includes(p) ? 'selected' : ''} onclick={() => togglePosition(p)}>
+                  <span>{item.positions.includes(p) ? '✓' : ''}</span>{p}
+                </button>
+              {/each}
+            </div>
+          </fieldset>
+          <div class="design-options">
+            <button class={item.designType === 'upload' ? 'selected' : ''} onclick={() => update({ designType: 'upload' })}>
+              <span class="radio"></span><b>I have my design</b><small>Upload ready artwork for production.</small>
+            </button>
+            <button class={item.designType === 'assist' ? 'selected' : ''} onclick={() => update({ designType: 'assist' })}>
+              <span class="radio"></span><b>I need design assistance</b><small>Work with our designer. From {money(designAssistFee)}.</small>
+            </button>
+          </div>
+          <label
+            class="upload-zone"
+            class:dragging={draggingFile}
+            ondragover={(e) => (draggingFile = isFileDrag(e))}
+            ondragleave={() => (draggingFile = false)}
+            ondrop={dropFiles}
+          >
+            <Icon name="upload" />
+            <b>{draggingFile ? 'Drop to upload' : item.designType === 'upload' ? 'Drop your artwork here, or browse' : 'Upload reference images (optional)'}</b>
+            <span>PNG, JPG, PDF or SVG, up to 15 MB each</span>
+            <input bind:this={fileInput} type="file" multiple accept={artworkExtensions.join(',')} onchange={chooseFiles} />
+          </label>
+          {#if uploading > 0}<p class="upload-status">Uploading {uploading} {uploading === 1 ? 'file' : 'files'}…</p>{/if}
+          {#if item.files.length > 0}
+            <div class="file-list">
+              {#each item.files as f (f.path)}
+                <div><span>{f.name}</span><button onclick={() => update({ files: item.files.filter((x) => x.path !== f.path) })}>Remove</button></div>
+              {/each}
+            </div>
+          {/if}
+          <label class="field">
+            <span>{item.designType === 'assist' ? 'Describe your design requirements' : 'Design instructions (optional)'}</span>
+            <textarea
+              value={item.designNotes}
+              oninput={(e) => update({ designNotes: e.currentTarget.value })}
+              placeholder="Tell us about colours, placement, text or any important details…"></textarea>
+          </label>
+          {#if item.designType === 'assist'}
+            <p class="notice">A digital proof will be shared for your approval before production begins.</p>
+          {/if}
         {:else if step === 2}
           <div class="config-title">
             <span>STEP 3 OF 5</span>
@@ -730,14 +582,18 @@
             {#each errors as x (x)}<p>{x}</p>{/each}
           </div>
         {/if}
-        {#if step === 2}
+        {#if step < 3}
           <div class="config-actions">
-            <Button variant="secondary" onclick={() => goToStep(step - 1)}>Back</Button>
+            {#if step > 0}
+              <Button variant="secondary" onclick={() => goToStep(step - 1)}>Back</Button>
+            {:else}
+              <span></span>
+            {/if}
             <Button onclick={next}>Continue <Icon name="arrow" /></Button>
           </div>
         {/if}
       </section>
-      {#if step > 1}<SummaryPanel items={cart.items} active={item} remove={removeFromSummary} />{/if}
+      <SummaryPanel items={cart.items} active={item} remove={removeFromSummary} />
     </div>
     <div class="mobile-total">
       {#if step > 0}<Button variant="secondary" onclick={() => goToStep(step - 1)}>Back</Button>{/if}
