@@ -2,7 +2,7 @@ import { CONTACT_FROM_EMAIL, CONTACT_TO_EMAIL, RESEND_API_KEY } from '$app/env/p
 import { money, paymentMethodLabels, quantitySummary, shortDate, statusDescriptions, totalQty, type OrderStatus } from '#lib/data.ts'
 import { site } from '#lib/site.ts'
 import { Resend } from 'resend'
-import type { CreatedOrder } from './orders.ts'
+import { orderSummary, type CreatedOrder, type OrderSummary } from './orders.ts'
 
 const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null
 
@@ -183,8 +183,10 @@ const rows = (list: [string, string][]) =>
 
 const plain = (list: [string, string][]) => list.map(([label, value]) => `${label}: ${value}`).join('\n')
 
+const itemRows = (items: OrderSummary['items']) => items.map((x): [string, string] => [x.product.name, `${totalQty(x)} pieces, ${quantitySummary(x)}`])
+
 const orderRows = (o: CreatedOrder): [string, string][] => [
-  ...o.items.map((x): [string, string] => [x.product.name, `${totalQty(x)} pieces, ${quantitySummary(x)}`]),
+  ...itemRows(o.items),
   ['Total', money(o.total)],
   ['Estimated delivery', shortDate(o.estimatedDelivery)],
 ]
@@ -235,22 +237,45 @@ export function orderConfirmation(o: CreatedOrder, siteUrl: string) {
   }
 }
 
-type StatusChange = { reference: string; name: string; email: string; status: OrderStatus }
+/** To the customer: their payment arrived, with what they ordered. */
+export function paymentReceipt(o: OrderSummary, siteUrl: string) {
+  const first = o.name.split(/\s+/)[0]
+  const details: [string, string][] = [
+    ...itemRows(o.items),
+    ['Amount paid', money(o.total)],
+    ...(o.paymentMethod ? [['Payment method', paymentMethodLabels[o.paymentMethod]] as [string, string]] : []),
+    ...(o.estimatedDelivery ? [['Estimated delivery', shortDate(o.estimatedDelivery)] as [string, string]] : []),
+  ]
+  return {
+    subject: `Payment received for order ${o.reference}`,
+    html: layout({
+      preheader: `We received ${money(o.total)} for order ${o.reference}.`,
+      eyebrow: 'PAYMENT RECEIVED',
+      heading: `Thank you, ${first}.`,
+      body: `<p style="margin:0 0 18px">We’ve received your payment for order <b>${escape(o.reference)}</b>.</p>${rows(details)}${button(trackUrl(siteUrl, o.reference), 'Track your order')}`,
+      footer: shopFooter,
+    }),
+    text: `Hi ${first},\n\nWe've received your payment for order ${o.reference}.\n\n${plain(details)}\n\nTrack your order: ${trackUrl(siteUrl, o.reference)}`,
+  }
+}
 
-/** To the customer: their order moved to a new stage. */
-export function statusUpdate(o: StatusChange, siteUrl: string) {
+type StatusChange = { id: string; reference: string; name: string; email: string; status: OrderStatus }
+
+/** To the customer: their order moved to a new stage, with what they ordered if `summary` is given. */
+export function statusUpdate(o: StatusChange, siteUrl: string, summary?: OrderSummary) {
   const first = o.name.split(/\s+/)[0]
   const description = statusDescriptions[o.status]
+  const details: [string, string][] = summary ? [...itemRows(summary.items), ['Total', money(summary.total)], ['Payment', summary.paymentStatus]] : []
   return {
     subject: `Order ${o.reference}: ${o.status}`,
     html: layout({
       preheader: description,
       eyebrow: `ORDER ${o.reference}`,
       heading: o.status,
-      body: `<p style="margin:0 0 22px">Hi ${escape(first)}, ${escape(description.charAt(0).toLowerCase() + description.slice(1))}</p>${button(trackUrl(siteUrl, o.reference), 'Track your order')}`,
+      body: `<p style="margin:0 0 22px">Hi ${escape(first)}, ${escape(description.charAt(0).toLowerCase() + description.slice(1))}</p>${details.length ? rows(details) : ''}${button(trackUrl(siteUrl, o.reference), 'Track your order')}`,
       footer: shopFooter,
     }),
-    text: `Hi ${first},\n\n${description}\n\nOrder: ${o.reference}\nTrack your order: ${trackUrl(siteUrl, o.reference)}`,
+    text: `Hi ${first},\n\n${description}\n\nOrder: ${o.reference}\n${details.length ? `${plain(details)}\n\n` : ''}Track your order: ${trackUrl(siteUrl, o.reference)}`,
   }
 }
 
@@ -276,7 +301,23 @@ export async function sendOrderEmails(order: CreatedOrder, siteUrl: string) {
   ])
 }
 
-/** Tells the customer their order moved on, once a verified sender is set. */
+/** The order's details for an email, or undefined (logged) if they can't be loaded. */
+const loadSummary = (id: string) =>
+  orderSummary(id).catch((error) => {
+    console.error('Loading order for email failed:', error)
+    return undefined
+  })
+
+/** Sends the customer a receipt for their payment, once a verified sender is set. */
+export async function sendPaymentEmail(orderId: string, siteUrl: string) {
+  if (!emailsCustomers) return
+  const order = await loadSummary(orderId)
+  if (order) await sendQuietly({ to: order.email, replyTo: CONTACT_TO_EMAIL || undefined, ...paymentReceipt(order, siteUrl) })
+}
+
+/** Tells the customer their order moved on, once a verified sender is set. The Completed email includes the order's details. */
 export async function sendStatusEmail(change: StatusChange, siteUrl: string) {
-  if (emailsCustomers) await sendQuietly({ to: change.email, replyTo: CONTACT_TO_EMAIL || undefined, ...statusUpdate(change, siteUrl) })
+  if (!emailsCustomers) return
+  const summary = change.status === 'Completed' ? await loadSummary(change.id) : undefined
+  await sendQuietly({ to: change.email, replyTo: CONTACT_TO_EMAIL || undefined, ...statusUpdate(change, siteUrl, summary) })
 }

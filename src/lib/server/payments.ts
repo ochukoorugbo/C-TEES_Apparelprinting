@@ -29,11 +29,7 @@ async function paystack<T>(path: string, init?: RequestInit): Promise<T> {
  * Starts a Paystack payment (card or bank transfer) for an order and returns the checkout page to send the customer to.
  * Paystack sends them back to `callbackUrl` with `?reference=…` once they've paid (or given up).
  */
-export async function startPayment(
-  order: { id: string; reference: string; email: string; total: number },
-  method: PaymentMethod,
-  callbackUrl: string,
-) {
+export async function startPayment(order: { id: string; reference: string; email: string; total: number }, method: PaymentMethod, callbackUrl: string) {
   if (!PAYSTACK_SECRET_KEY) throw new PaymentError('Online payment is not available right now. Please contact us to pay.')
   // A fresh Paystack reference per attempt, so a customer who abandons checkout can try again.
   const paystackReference = `${order.reference}-${crypto.randomUUID().slice(0, 8)}`
@@ -58,9 +54,10 @@ type Transaction = { status: string; channel?: string; amount: number; currency:
 
 /**
  * Asks Paystack whether a transaction succeeded and, if it paid the order's full total, marks the order Paid.
- * Returns the order reference the transaction belongs to (null if unknown), and whether the order is now paid.
+ * Returns the order reference the transaction belongs to (null if unknown), whether the order is now paid, and
+ * `newlyPaidId`, the order's id only for the call that marked it Paid, so the customer is emailed once.
  */
-export async function confirmPayment(paystackReference: string): Promise<{ orderReference: string | null; paid: boolean }> {
+export async function confirmPayment(paystackReference: string): Promise<{ orderReference: string | null; paid: boolean; newlyPaidId?: string }> {
   if (!PAYSTACK_SECRET_KEY || !/^[\w.=-]{1,100}$/.test(paystackReference)) return { orderReference: null, paid: false }
   const tx = await paystack<Transaction>(`/transaction/verify/${encodeURIComponent(paystackReference)}`)
   const orderReference = tx.metadata?.order_reference ?? null
@@ -74,12 +71,15 @@ export async function confirmPayment(paystackReference: string): Promise<{ order
 
   // Record how it was really paid: the customer may have started a second attempt with the other method.
   const method = (Object.keys(channels) as PaymentMethod[]).find((key) => channels[key] === tx.channel)
-  const { error: updateError } = await db
+  // Paystack's webhook and the customer's return can arrive together: only one of them finds it still unpaid.
+  const { data: updated, error: updateError } = await db
     .from('orders')
     .update({ payment_status: 'Paid', ...(method && { payment_method: method }), paid_at: new Date().toISOString() })
     .eq('id', order.id)
+    .neq('payment_status', 'Paid')
+    .select('id')
   if (updateError) throw new Error(updateError.message)
-  return { orderReference, paid: true }
+  return { orderReference, paid: true, newlyPaidId: updated[0]?.id }
 }
 
 /** Whether a webhook request really came from Paystack: its body signed with our secret key. */

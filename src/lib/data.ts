@@ -7,7 +7,8 @@ export type Product = {
   description: string
   price: number
   image: string
-  colors: { name: string; hex: string }[]
+  /** `image` is a photo of the product in that colour; without one the product's own photo is shown. */
+  colors: { name: string; hex: string; image?: string }[]
   sizes: string[]
   methods: string[]
 }
@@ -118,6 +119,8 @@ export const maxArtworkBytes = 15 * 1024 * 1024
 export const printMethods = ['Direct-to-Film (DTF)', 'Screen Printing', 'Embroidery']
 export const productImageTypes = ['image/png', 'image/jpeg', 'image/webp']
 export const maxProductImageBytes = 5 * 1024 * 1024
+/** All photos sent when saving a product. Netlify Functions take about 6 MB a request, less for binary files. */
+export const maxProductUploadBytes = 4 * 1024 * 1024
 
 /** Delivery time for an order of this many pieces: within 2 days up to 10 pieces, at least 5 days above. */
 export const deliveryEstimate = (pieces: number) => (pieces <= 10 ? { days: 2, label: 'Within 2 days' } : { days: 5, label: 'At least 5 days' })
@@ -132,18 +135,37 @@ export const shortDate = (value: string) =>
 
 export const money = (value: number) => `₦${Math.round(value).toLocaleString('en-NG')}`
 
-export const itemVariants = (item: OrderItem): ColourVariant[] => (item.variants?.length ? item.variants : [{ color: item.color, sizes: item.sizes }])
+/** The part of an order item that says what was ordered: colours and sizes. */
+type ItemQuantities = Pick<OrderItem, 'variants' | 'color' | 'sizes'>
+
+export const itemVariants = (item: ItemQuantities): ColourVariant[] => (item.variants?.length ? item.variants : [{ color: item.color, sizes: item.sizes }])
 
 export const sumSizes = (sizes: Record<string, number>) => Object.values(sizes).reduce((a, b) => a + b, 0)
 
-export const totalQty = (item: OrderItem) => itemVariants(item).reduce((total, variant) => total + sumSizes(variant.sizes), 0)
+export const totalQty = (item: ItemQuantities) => itemVariants(item).reduce((total, variant) => total + sumSizes(variant.sizes), 0)
+
+/** The photo of a product in a colour, or its main photo if that colour has none. */
+export const colourImage = (product: Product, color: string) => product.colors.find((c) => c.name === color)?.image || product.image
+
+/**
+ * The first colour that still needs a photo before a product can be saved. Every colour needs one, except
+ * those `saved` without a photo before, so older products can still be edited.
+ */
+export function colourMissingPhoto<T extends { name: string; image?: string }>(colors: T[], saved: Product['colors']) {
+  const key = (name: string) => name.trim().toLowerCase()
+  const exempt = new Set(saved.filter((c) => !c.image).map((c) => key(c.name)))
+  return colors.find((c) => !c.image && !exempt.has(key(c.name)))
+}
+
+/** The photo for an ordered item: its first colour's. */
+export const itemImage = (item: ItemQuantities & { product: Product }) => colourImage(item.product, itemVariants(item)[0].color)
 
 export const colourSummary = (item: OrderItem) =>
   itemVariants(item)
     .map((variant) => variant.color)
     .join(', ')
 
-export const quantitySummary = (item: OrderItem) =>
+export const quantitySummary = (item: ItemQuantities) =>
   itemVariants(item)
     .map((variant) => {
       const sizes = Object.entries(variant.sizes)
@@ -172,6 +194,12 @@ export const discountBands = discountTiers.map(({ from, rate }, i) => ({
   label: i + 1 < discountTiers.length ? `${from}–${discountTiers[i + 1].from - 1}` : `${from}+`,
   rate,
 }))
+
+/** The next discount and how many more pieces reach it, or undefined at the best one. */
+export const nextDiscount = (pieces: number) => {
+  const tier = discountTiers.find(({ from }) => pieces < from && from > 1)
+  return tier && { more: tier.from - pieces, rate: tier.rate }
+}
 
 /** Whether the shop still needs the customer's artwork for this item. */
 export const awaitingArtwork = (item: OrderItem) => item.designType === 'upload' && item.files.length === 0
@@ -213,6 +241,9 @@ export const openStatuses: OrderStatus[] = [...beforeProduction, 'In Production'
 export const shopToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date())
 export const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
 export const mondayOf = (date: string) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7))
+/** The first and last day of the month a date is in. */
+export const monthStart = (date: string) => `${date.slice(0, 7)}-01`
+export const monthEnd = (date: string) => addDays(monthStart(addDays(monthStart(date), 31)), -1)
 /** "Thursday 24 December" */
 export const longDate = (date: string) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).replace(',', '')
@@ -252,7 +283,8 @@ export const whatsappLink = (phone: string, text: string) => {
 }
 
 export function newItem(product: Product): OrderItem {
-  const sizes = () => Object.fromEntries(product.sizes.map((s, i) => [s, i === 0 ? 1 : 0]))
+  // Starts empty: the customer adds pieces to the colours they want.
+  const sizes = () => Object.fromEntries(product.sizes.map((s) => [s, 0]))
   return {
     uid: `${Date.now()}-${Math.random()}`,
     product,

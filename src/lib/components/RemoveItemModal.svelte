@@ -1,14 +1,16 @@
 <script lang="ts">
   import type { OrderItem } from '#lib/data.ts'
+  import { notify } from '#lib/toast.svelte.ts'
   import Button from './Button.svelte'
   import Modal from './Modal.svelte'
 
   let { item, remove, close }: { item: OrderItem; remove: (uid: string) => void; close: () => void } = $props()
 
   const confirmRemove = () => {
-    const { uid } = item
+    const { uid, product } = item
     close()
     remove(uid)
+    notify(`${product.name} is removed from your cart.`)
   }
 </script>
 

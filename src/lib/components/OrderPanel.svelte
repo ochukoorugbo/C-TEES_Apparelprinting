@@ -3,6 +3,7 @@
   import {
     addDays,
     calendarStage,
+    itemImage,
     longDate,
     maxDeliveryDays,
     money,
@@ -14,6 +15,7 @@
     type StoredOrder,
   } from '#lib/data.ts'
   import { site } from '#lib/site.ts'
+  import { notify } from '#lib/toast.svelte.ts'
   import Button from './Button.svelte'
   import Icon from './Icon.svelte'
 
@@ -48,7 +50,7 @@
 </script>
 
 <section class="cal-panel" id="order-panel" tabindex="-1" aria-labelledby={titleId}>
-  <img src={order.items[0]?.product.image} alt="" />
+  <img src={order.items[0] && itemImage(order.items[0])} alt="" />
   <div>
     <h2 id={titleId}>{order.customer.organisation || order.customer.name}</h2>
     <p>{order.reference} · {order.status}</p>
@@ -76,6 +78,7 @@
           if (result.type === 'success') {
             await update({ reset: false, navigate: false })
             message = { ok: true, text: `Saved. Now due ${longDate(chosen)}.` }
+            notify(message.text)
             saved(chosen)
           } else if (result.type === 'redirect') await update()
           else message = { ok: false, text: String((result.type === 'failure' && result.data?.message) || 'We couldn’t save the date. Please try again.') }

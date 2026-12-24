@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { colourSummary, deliveryEstimate, itemPricing, money, orderPricing, type OrderItem } from '#lib/data.ts'
+  import { colourSummary, deliveryEstimate, itemImage, itemPricing, money, orderPricing, type OrderItem } from '#lib/data.ts'
   import Icon from './Icon.svelte'
   import PriceLines from './PriceLines.svelte'
   import RemoveItemModal from './RemoveItemModal.svelte'
@@ -18,7 +18,7 @@
   {#each all as item (item.uid)}
     {@const price = itemPricing(item)}
     <div class="summary-item">
-      <img src={item.product.image} alt="" />
+      <img src={itemImage(item)} alt="" />
       <div>
         <b>{item.product.name}</b>
         <span>{price.qty} {price.qty === 1 ? 'piece' : 'pieces'} · {colourSummary(item)}</span>

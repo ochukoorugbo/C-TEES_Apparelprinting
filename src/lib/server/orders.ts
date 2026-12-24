@@ -1,6 +1,7 @@
 import {
   addDays,
   deliveryEstimate,
+  itemImage,
   maxDeliveryDays,
   openStatuses,
   shopToday,
@@ -203,14 +204,14 @@ export async function createOrder(request: OrderRequest): Promise<CreatedOrder> 
 }
 
 /** Moves an order to a new stage and records when, for the customer's timeline. Returns who to tell. */
-export async function setOrderStatus(id: string, status: string): Promise<{ reference: string; name: string; email: string; status: OrderStatus }> {
+export async function setOrderStatus(id: string, status: string): Promise<{ id: string; reference: string; name: string; email: string; status: OrderStatus }> {
   if (!(orderStatuses as readonly string[]).includes(status)) throw new OrderError('Unknown status.')
   const { data, error } = await db.from('orders').update({ status }).eq('id', id).select('reference, name, email')
   if (error) throw new Error(error.message)
   if (!data.length) throw new OrderError('That order no longer exists.')
   const { error: eventError } = await db.from('order_events').insert({ order_id: id, status })
   if (eventError) throw new Error(eventError.message)
-  return { ...data[0], status: status as OrderStatus }
+  return { id, ...data[0], status: status as OrderStatus }
 }
 
 /** Marks an order paid or unpaid by hand, for payments made outside Paystack. */
@@ -235,6 +236,43 @@ export async function setDeliveryDate(id: string, date: string) {
   if (!data.length) throw new OrderError('This order has been sent or cancelled, so its delivery date can’t change. Refresh the page to see it.')
 }
 
+export type OrderSummary = {
+  reference: string
+  name: string
+  email: string
+  total: number
+  paymentMethod: PaymentMethod | null
+  paymentStatus: PaymentStatus
+  estimatedDelivery: string | null
+  items: Pick<OrderItem, 'product' | 'variants' | 'color' | 'sizes'>[]
+}
+
+/** A saved order's details, for the emails sent after it was placed. */
+export async function orderSummary(id: string): Promise<OrderSummary> {
+  const { data, error } = await db
+    .from('orders')
+    .select('reference, name, email, total, payment_method, payment_status, estimated_delivery, order_items(position, product, variants)')
+    .eq('id', id)
+    .single()
+    .overrideTypes<
+      Pick<OrderRow, 'reference' | 'name' | 'email' | 'total' | 'payment_method' | 'payment_status' | 'estimated_delivery' | 'order_items'>,
+      { merge: false }
+    >()
+  if (error) throw new Error(`Could not load the order: ${error.message}`)
+  return {
+    reference: data.reference,
+    name: data.name,
+    email: data.email,
+    total: data.total,
+    paymentMethod: data.payment_method,
+    paymentStatus: data.payment_status,
+    estimatedDelivery: data.estimated_delivery,
+    items: data.order_items
+      .sort((a, b) => a.position - b.position)
+      .map(({ product, variants }) => ({ product, variants, color: variants[0]?.color ?? '', sizes: variants[0]?.sizes ?? {} })),
+  }
+}
+
 const sortEvents = (events: { status: OrderStatus; created_at: string }[]): OrderEvent[] =>
   events.map((e) => ({ status: e.status, date: e.created_at })).sort((a, b) => a.date.localeCompare(b.date))
 
@@ -248,7 +286,7 @@ type TrackRow = {
   estimated_delivery: string | null
   total: number
   created_at: string
-  order_items: { position: number; product: OrderItem['product']; quantity: number }[]
+  order_items: { position: number; product: OrderItem['product']; variants: ColourVariant[]; quantity: number }[]
   order_events: { status: OrderStatus; created_at: string }[]
 }
 
@@ -266,7 +304,7 @@ export async function trackOrders(lookups: { reference: string; email: string }[
   const { data, error } = await db
     .from('orders')
     .select(
-      'id, reference, email, status, payment_method, payment_status, estimated_delivery, total, created_at, order_items(position, product, quantity), order_events(status, created_at)',
+      'id, reference, email, status, payment_method, payment_status, estimated_delivery, total, created_at, order_items(position, product, variants, quantity), order_events(status, created_at)',
     )
     .in('reference', [...new Set(wanted.map((x) => x.reference))])
     .returns<TrackRow[]>()
@@ -277,7 +315,7 @@ export async function trackOrders(lookups: { reference: string; email: string }[
     if (!row) return []
     const items = row.order_items
       .sort((a, b) => a.position - b.position)
-      .map((item) => ({ name: item.product.name, image: item.product.image, quantity: item.quantity }))
+      .map((item) => ({ name: item.product.name, image: itemImage({ ...item, color: '', sizes: {} }), quantity: item.quantity }))
     return [
       {
         id: row.id,

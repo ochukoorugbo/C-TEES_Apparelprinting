@@ -24,6 +24,7 @@
     type StoredOrder,
   } from '#lib/data.ts'
   import { downloadOrders } from '#lib/orders-csv.ts'
+  import { notify } from '#lib/toast.svelte.ts'
   import type { SubmitFunction } from '$app/forms'
 
   let { data, form } = $props()
@@ -83,12 +84,13 @@
   let saving = $state(false)
   let confirming = $state.raw<{ form: HTMLFormElement; category: string } | null>(null)
   const productCount = (category: string) => products.filter((p) => p.category === category).length
-  const deleting: SubmitFunction = () => {
+  const deleting: SubmitFunction = ({ formData }) => {
     saving = true
-    return async ({ update }) => {
+    return async ({ result, update }) => {
       confirming = null
       try {
         await update({ reset: false, navigate: false })
+        if (result.type === 'success') notify(`Deleted. ${formData.get('name')} is no longer a category.`)
       } finally {
         saving = false
       }
@@ -244,7 +246,10 @@
               return async ({ result, update }) => {
                 categoryBusy = false
                 await update({ reset: result.type === 'success', navigate: false })
-                if (result.type === 'success') newCategory = ''
+                if (result.type === 'success') {
+                  newCategory = ''
+                  notify(`Saved. ${result.data?.addedCategory} is added to your categories.`)
+                }
               }
             }}
           >

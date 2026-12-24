@@ -1,8 +1,10 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { beforeNavigate, goto } from '$app/navigation'
-  import { maxProductImageBytes, money, printMethods, productImageTypes, type AdminProduct } from '#lib/data.ts'
-  import { tick } from 'svelte'
+  import { colourMissingPhoto, maxProductImageBytes, maxProductUploadBytes, money, printMethods, productImageTypes, type AdminProduct } from '#lib/data.ts'
+  import { notify } from '#lib/toast.svelte.ts'
+  import { photoColour } from '#lib/photo-colour.ts'
+  import { onDestroy, tick } from 'svelte'
   import Button from './Button.svelte'
   import Icon from './Icon.svelte'
   import ImageCropper from './ImageCropper.svelte'
@@ -22,14 +24,25 @@
   let sizeOptions = $state([...new Set([...usualSizes, ...(start()?.sizes ?? [])])])
   let sizes = $state(start()?.sizes ?? [])
   let otherSize = $state('')
-  let colors = $state(start()?.colors.map((c) => ({ ...c })) ?? [{ name: '', hex: '#142B49' }])
+  /** `image` is what's shown: the saved photo, or a preview of `photo`, a new one to upload. */
+  type Colour = { name: string; hex: string; image?: string; photo?: File }
+  let colors = $state<Colour[]>(start()?.colors.map((c) => ({ ...c })) ?? [{ name: '', hex: '#142B49' }])
   const currentImage = start()?.image ?? ''
   let picked = $state<File | null>(null)
   let cropper = $state<ImageCropper>()
+  // The colour photo being positioned, before it's used.
+  let framing = $state.raw<{ color: Colour; file: File } | null>(null)
+  let colourCropper = $state<ImageCropper>()
+  let framingError = $state('')
+  let preparing = $state(false)
+  const previews: string[] = []
+  onDestroy(() => previews.forEach((url) => URL.revokeObjectURL(url)))
 
   let saving = $state(false)
   let error = $state('')
   let changed = $state(false)
+  // Marks the colour that stopped the last save, until it gets a photo.
+  let needsPhoto = $state.raw<Colour | null>(null)
   // Where the admin was heading when unsaved changes stopped them.
   let leavingTo = $state<string | null>(null)
   let mayLeave = false
@@ -60,6 +73,40 @@
     picked = file
   }
 
+  function pickColourPhoto(color: Colour, input: HTMLInputElement) {
+    const file = input.files?.[0]
+    // Lets the same photo be chosen again.
+    input.value = ''
+    error = ''
+    framingError = ''
+    if (!file) return
+    // No size limit: only the framed part is uploaded, scaled down.
+    if (!productImageTypes.includes(file.type)) error = 'The photo must be a PNG, JPG or WebP image.'
+    else framing = { color, file }
+  }
+  async function useColourPhoto() {
+    if (!framing || !colourCropper) return
+    const { color } = framing
+    preparing = true
+    try {
+      const photo = await colourCropper.toFile(1000)
+      color.hex = await photoColour(photo)
+      color.photo = photo
+      color.image = URL.createObjectURL(photo)
+      previews.push(color.image)
+      changed = true
+      if (needsPhoto === color) {
+        needsPhoto = null
+        error = ''
+      }
+      framing = null
+    } catch {
+      framingError = 'We couldn’t use that photo. Please try another one.'
+    } finally {
+      preparing = false
+    }
+  }
+
   function toggleSize(size: string) {
     sizes = sizes.includes(size) ? sizes.filter((x) => x !== size) : [...sizes, size]
     changed = true
@@ -85,6 +132,9 @@
     error = ''
     if (!sizes.length) error = 'Choose at least one size.'
     else if (!formData.has('methods')) error = 'Choose at least one print method.'
+    else if (new Set(colors.map((c) => c.name.trim().toLowerCase())).size < colors.length) error = 'Give each colour a different name.'
+    needsPhoto = error ? null : (colourMissingPhoto(colors, product?.colors ?? []) ?? null)
+    if (needsPhoto) error = `Add a photo of ${needsPhoto.name.trim()}.`
     if (error) return cancel()
     saving = true
     // Upload only the part of the photo inside the frame, as positioned by the admin.
@@ -98,10 +148,18 @@
         return
       }
     }
+    colors.forEach((c, i) => c.photo && formData.set(`colour-photo-${i}`, c.photo))
+    const bytes = [...formData.values()].reduce((sum, value) => sum + (value instanceof File ? value.size : 0), 0)
+    if (bytes > maxProductUploadBytes) {
+      error = 'That’s too many new photos to save at once. Remove a few, save, then add the rest.'
+      saving = false
+      return cancel()
+    }
     return async ({ result, update }) => {
       if (result.type === 'success') {
         mayLeave = true
         await update({ reset: false, navigate: false })
+        notify(`Saved. ${name.trim()} is ${product ? 'updated' : 'added to your products'}.`)
         saved(String(result.data?.savedProduct ?? ''))
       } else if (result.type === 'failure') error = String(result.data?.productError ?? 'Please check the form and try again.')
       else if (result.type === 'error') error = "We couldn't save the product. Please try again."
@@ -111,7 +169,7 @@
   }}
 >
   {#if product}<input type="hidden" name="id" value={product.id} />{/if}
-  <input type="hidden" name="colors" value={JSON.stringify(colors)} />
+  <input type="hidden" name="colors" value={JSON.stringify(colors.map(({ name, hex, image, photo }) => ({ name, hex, image: photo ? undefined : image })))} />
   <input type="hidden" name="sizes" value={orderedSizes.join(',')} />
 
   <div class="product-cells">
@@ -165,8 +223,18 @@
     <div>
       <fieldset class="field">
         <legend>Colours</legend>
+        <p class="colour-help">Every new colour needs a photo. Customers see it when they choose that colour.</p>
         {#each colors as color, i (i)}
           <div class="product-color-row">
+            <label class="colour-photo" class:empty={!color.image} class:missing={needsPhoto === color}>
+              {#if color.image}<img src={color.image} alt="" />{:else}<Icon name="upload" /><span>Photo</span>{/if}
+              <input
+                type="file"
+                accept={productImageTypes.join(',')}
+                onchange={(e) => pickColourPhoto(color, e.currentTarget)}
+                aria-label="{color.image ? 'Change' : 'Add'} photo of {color.name || `colour ${i + 1}`}"
+              />
+            </label>
             <input type="color" bind:value={color.hex} aria-label="Colour {i + 1} swatch" />
             <input class="color-name" bind:value={color.name} placeholder="Colour name, e.g. Navy" maxlength="30" required aria-label="Colour {i + 1} name" />
             <button
@@ -235,6 +303,19 @@
   </aside>
 </form>
 
+{#if framing}
+  <Modal title="Position the photo" icon="upload" busy={preparing} close={() => (framing = null)}>
+    <ImageCropper file={framing.file} bind:this={colourCropper} />
+    <p>The colour dot is taken from the middle of the photo. You can change it afterwards.</p>
+    <div role="alert">
+      {#if framingError}<p class="errors">{framingError}</p>{/if}
+    </div>
+    {#snippet actions()}
+      <Button variant="secondary" onclick={() => (framing = null)} disabled={preparing}>Cancel</Button>
+      <Button onclick={useColourPhoto} disabled={preparing}>{preparing ? 'Preparing…' : 'Use photo'}</Button>
+    {/snippet}
+  </Modal>
+{/if}
 {#if leavingTo}
   <Modal title="Discard your changes?" icon="trash" tone="danger" close={() => (leavingTo = null)}>
     <p>What you changed on this product hasn’t been saved.</p>
