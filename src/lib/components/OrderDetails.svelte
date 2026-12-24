@@ -4,6 +4,7 @@
     awaitingArtwork,
     colourSummary,
     isLate,
+    itemImage,
     money,
     orderPieces,
     paymentMethodLabels,
@@ -15,6 +16,7 @@
     type StoredOrder,
   } from '#lib/data.ts'
   import { site } from '#lib/site.ts'
+  import { notify } from '#lib/toast.svelte.ts'
   import type { SubmitFunction } from '$app/forms'
   import Button from './Button.svelte'
   import Dialog from './Dialog.svelte'
@@ -52,6 +54,7 @@
           ok: true,
           text: status ? `Saved. Order is now ${status}.` : `Saved. Order is marked as ${String(formData.get('paymentStatus')).toLowerCase()}.`,
         }
+        notify(message.text)
       } else if (result.type === 'redirect') await update()
       else message = { ok: false, text: String((result.type === 'failure' && result.data?.message) || 'We couldn’t update the order. Please try again.') }
       confirming = null
@@ -151,7 +154,7 @@
 
   {#each order.items as x (x.uid)}
     <div class="modal-item">
-      <img src={x.product.image} alt="" />
+      <img src={itemImage(x)} alt="" />
       <div>
         <h3>{x.product.name}</h3>
         {#if x.designType === 'assist'}<span class="flag">Design help requested</span>{/if}

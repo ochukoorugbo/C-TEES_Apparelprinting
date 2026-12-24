@@ -3,9 +3,11 @@
     addDays,
     calendarStage,
     isLate,
+    itemImage,
     longDate,
-    mondayOf,
     money,
+    monthEnd,
+    monthStart,
     needsArtwork,
     needsDesign,
     orderPieces,
@@ -18,7 +20,7 @@
   import Icon from './Icon.svelte'
   import OrderPanel from './OrderPanel.svelte'
 
-  /** Two weeks of orders on their delivery dates. On phones: a strip of days, and the orders for the chosen one. */
+  /** A month of orders on their delivery dates. On phones: a small month of days, and the orders for the chosen one. */
   let { orders, open }: { orders: StoredOrder[]; open: (reference: string) => void } = $props()
 
   const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -28,7 +30,7 @@
   const isOpen = (o: StoredOrder) => !['sent', 'cancelled'].includes(calendarStage(o))
   const byDate = (a: StoredOrder, b: StoredOrder) => a.estimatedDelivery!.localeCompare(b.estimatedDelivery!)
 
-  let start = $state(mondayOf(today))
+  let start = $state(monthStart(today))
   let day = $state(today)
   // Opens on the most urgent order on a computer; on a phone the details unfold under the order that's tapped.
   const urgent = () => orders.filter((o) => o.estimatedDelivery && isOpen(o)).sort(byDate)[0]?.reference ?? null
@@ -43,20 +45,23 @@
 
   // Cancelled orders are only in the list.
   const active = $derived(orders.filter((o) => o.status !== 'Cancelled'))
-  const end = $derived(addDays(start, 13))
+  const end = $derived(monthEnd(start))
+  // Empty cells before the 1st (weeks start on Monday) and after the last day.
+  const before = $derived((new Date(`${start}T00:00:00Z`).getUTCDay() + 6) % 7)
+  const after = $derived((7 - ((before + Number(end.slice(8))) % 7)) % 7)
   const days = $derived(
-    Array.from({ length: 14 }, (_, i) => {
+    Array.from({ length: Number(end.slice(8)) }, (_, i) => {
       const date = addDays(start, i)
       const list = active.filter((o) => o.estimatedDelivery === date)
-      return { date, name: dayNames[i % 7], number: Number(date.slice(8)), orders: list, pieces: pieces(list), late: list.some(isLate) }
+      return { date, name: dayNames[(before + i) % 7], number: Number(date.slice(8)), orders: list, pieces: pieces(list), late: list.some(isLate) }
     }),
   )
   const chosen = $derived(days.find((d) => d.date === day) ?? days[0])
 
-  // Anything unfinished that these two weeks don't show.
+  // Anything unfinished that this month doesn't show.
   const elsewhere = $derived([
     {
-      title: 'Late from other weeks',
+      title: 'Late from other months',
       orders: active.filter((o) => isLate(o) && (o.estimatedDelivery! < start || o.estimatedDelivery! > end)).sort(byDate),
     },
     { title: 'No delivery date', orders: active.filter((o) => !o.estimatedDelivery && isOpen(o)) },
@@ -76,23 +81,18 @@
     picked = phone.current && picked === o.reference ? null : o.reference
   }
   function show(date: string) {
-    if (date < start || date > end) start = mondayOf(date)
+    if (date < start || date > end) start = monthStart(date)
     day = date
   }
-  // The arrows go to the nearest weeks that have orders, in steps of two, and are off when there are none that way.
+  // The arrows go to the nearest month that has orders, and are off when there are none that way.
   const dates = $derived(active.flatMap((o) => o.estimatedDelivery ?? []).sort())
-  const previous = $derived(nearest(dates.findLast((date) => date < start)))
-  const next = $derived(nearest(dates.find((date) => date > end)))
-  function nearest(date: string | undefined) {
-    if (!date) return null
-    const days = (Date.parse(date) - Date.parse(start)) / 86_400_000
-    return addDays(start, Math.floor(days / 14) * 14)
-  }
+  const previous = $derived(dates.findLast((date) => date < start))
+  const next = $derived(dates.find((date) => date > end))
 
-  function move(to: string | null) {
+  function move(to: string | undefined) {
     if (!to) return
-    start = to
-    day = start <= today && today <= addDays(start, 13) ? today : start
+    start = monthStart(to)
+    day = start === monthStart(today) ? today : start
     if (phone.current) picked = null
     draft = null
   }
@@ -134,7 +134,7 @@
     aria-expanded={picked === o.reference}
     onclick={() => pick(o)}
   >
-    <img src={o.items[0]?.product.image} alt="" />
+    <img src={o.items[0] && itemImage(o.items[0])} alt="" />
     <span>
       <b>{who(o)}</b>
       <span>{count(orderPieces(o))} · {money(o.total)}</span>
@@ -175,17 +175,17 @@
     >
       <Icon name="arrow" />
     </button>
-    <b aria-live="polite">{shortDate(start).slice(0, -5)} – {shortDate(end)}</b>
+    <b aria-live="polite">1st – {end.slice(8)}{end.endsWith('31') ? 'st' : 'th'} {shortDate(end).slice(3)}</b>
     <button class="cal-arrow" onclick={() => move(next)} disabled={!next} aria-label="Next orders" title={next ? undefined : 'No later orders'}>
       <Icon name="arrow" />
     </button>
     <button
       class="btn btn-secondary"
       onclick={() => {
-        start = mondayOf(today)
+        start = monthStart(today)
         day = today
       }}
-      disabled={start === mondayOf(today) && (!phone.current || day === today)}
+      disabled={start === monthStart(today) && (!phone.current || day === today)}
     >
       Today
     </button>
@@ -199,8 +199,10 @@
 
 {#if phone.current}
   <div class="cal-strip">
-    {#each days as d (d.date)}
+    {#each dayNames as name (name)}<span aria-hidden="true">{name}</span>{/each}
+    {#each days as d, i (d.date)}
       <button
+        style:grid-column-start={i === 0 ? before + 1 : undefined}
         aria-pressed={d.date === chosen.date}
         aria-current={d.date === today ? 'date' : undefined}
         aria-label="{longDate(d.date)}, {d.orders.length ? `${d.orders.length} ${d.orders.length === 1 ? 'order' : 'orders'}` : 'no orders'}{d.late
@@ -213,7 +215,7 @@
           draft = null
         }}
       >
-        <span>{d.name}</span><b>{d.number}</b>
+        <b>{d.number}</b>
         <i class:late={d.late} class:sent={!d.orders.some(isOpen)}>{d.orders.length || ''}</i>
       </button>
     {/each}
@@ -227,12 +229,14 @@
   {@render groups()}
   <div class="cal-layout" class:with-panel={selected}>
     <ol class="cal-grid">
+      {#each { length: before }, i (i)}<li class="blank" aria-hidden="true"></li>{/each}
       {#each days as d (d.date)}
         <li class:past={d.date < today} class:today={d.date === today} class:target={draft === d.date} aria-label={longDate(d.date)}>
           <div class="cal-date"><b class:today={d.date === today} aria-current={d.date === today ? 'date' : undefined}>{d.number}</b><span>{d.name}</span></div>
           {#each d.orders as o (o.reference)}{@render entry(o)}{/each}
         </li>
       {/each}
+      {#each { length: after }, i (i)}<li class="blank" aria-hidden="true"></li>{/each}
     </ol>
     {@render panel()}
   </div>

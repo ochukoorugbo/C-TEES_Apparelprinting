@@ -4,7 +4,7 @@
   import Icon from '#lib/components/Icon.svelte'
   import PriceLines from '#lib/components/PriceLines.svelte'
   import RemoveItemModal from '#lib/components/RemoveItemModal.svelte'
-  import { colourSummary, itemPricing, money, orderPricing, quantitySummary, type OrderItem } from '#lib/data.ts'
+  import { colourSummary, itemImage, itemPricing, money, orderPricing, quantitySummary, type OrderItem } from '#lib/data.ts'
   import { go, goToCheckout } from '#lib/nav.ts'
 
   let removing = $state.raw<OrderItem | null>(null)
@@ -32,7 +32,7 @@
       {#each items as item (item.uid)}
         {@const price = itemPricing(item)}
         <article class="cart-item">
-          <img src={item.product.image} alt={item.product.name} />
+          <img src={itemImage(item)} alt={item.product.name} />
           <div class="cart-item-main">
             <span>{item.product.category}</span>
             <h3>{item.product.name}</h3>

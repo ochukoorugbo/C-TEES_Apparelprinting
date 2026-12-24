@@ -24,9 +24,11 @@ Copy `.env.example` to `.env` and fill in the Supabase keys, then `pnpm install`
 - `src/lib/cart.svelte.ts` - Shared cart state and unfinished drafts, persisted to localStorage. Items join the cart when the Design step is finished
 - `src/lib/site.ts` - Shop contact details, hours and social links
 - `src/lib/recent-orders.ts` - Orders placed in this browser (reference + email), for Track Order
+- `src/lib/photo-colour.ts` - Picks a colour's dot from its photo (admin product form)
 - `src/lib/nav.ts` - `go()` navigation helper and page detection
+- `src/lib/toast.svelte.ts` - `notify()` shows a success message at the top of the page (rendered by `Toast.svelte` in the root layout)
 - `src/lib/orders-csv.ts` - Export orders from the admin as CSV
-- `src/lib/components/` - Header, Footer, AdminHeader (replaces the shop header and footer under `/admin`), OrderCalendar (admin orders by delivery date) with OrderPanel, OrderDetails, ProductGrid and ProductForm (admin catalogue at `?tab=products`; `&edit=<id>` or `&add` opens the form as a page), Dialog (large) and Modal (confirmations), Configurator (5-step order flow ending in payment) and smaller UI pieces
+- `src/lib/components/` - Header, Footer, AdminHeader (replaces the shop header and footer under `/admin`), OrderCalendar (admin orders by delivery date) with OrderPanel, OrderDetails, ProductGrid and ProductForm (admin catalogue at `?tab=products`; `&edit=<id>` or `&add` opens the form as a page), Dialog (large) and Modal (confirmations), Configurator (5-step order flow ending in payment) with OrderSteps (progress), OptionRow and ShirtDiagram (Design step), and smaller UI pieces
 - `src/lib/assets/` - Images imported by components (hashed at build)
 - `static/` - Files served as-is, e.g. `/assets/*.jpg`, `favicon.png`
 - `netlify.toml` - Netlify build settings

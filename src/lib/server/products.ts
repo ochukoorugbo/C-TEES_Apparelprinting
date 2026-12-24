@@ -1,4 +1,4 @@
-import { maxProductImageBytes, printMethods, productImageTypes, type AdminProduct, type Category, type Product } from '#lib/data.ts'
+import { colourMissingPhoto, maxProductImageBytes, printMethods, productImageTypes, type AdminProduct, type Category, type Product } from '#lib/data.ts'
 import { db, PRODUCT_IMAGES_BUCKET } from './supabase.ts'
 
 type ProductRow = {
@@ -40,8 +40,11 @@ export type ProductInput = Omit<AdminProduct, 'id'> & { id: string | null }
 
 const text = (form: FormData, key: string) => String(form.get(key) ?? '').trim()
 
+/** New photos for colours, by the colour's place in the list. */
+type ColourPhotos = Map<number, File>
+
 /** Reads and checks the admin product form. Throws ProductError with a message for the admin. */
-export function parseProductForm(form: FormData): { product: ProductInput; image: File | null } {
+export function parseProductForm(form: FormData): { product: ProductInput; image: File | null; colourPhotos: ColourPhotos } {
   const name = text(form, 'name')
   const category = text(form, 'category') as Category
   const description = text(form, 'description')
@@ -52,7 +55,14 @@ export function parseProductForm(form: FormData): { product: ProductInput; image
   } catch {
     throw new ProductError('Colours could not be read. Please try again.')
   }
-  const sizes = [...new Set(text(form, 'sizes').split(',').map((s) => s.trim()).filter(Boolean))]
+  const sizes = [
+    ...new Set(
+      text(form, 'sizes')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ]
   const methods = form.getAll('methods').map(String)
   const file = form.get('image')
   const image = file instanceof File && file.size > 0 ? file : null
@@ -68,10 +78,18 @@ export function parseProductForm(form: FormData): { product: ProductInput; image
     !colors.every((c) => typeof c?.name === 'string' && c.name.trim() && c.name.length <= 30 && /^#[0-9a-f]{6}$/i.test(c.hex))
   )
     throw new ProductError('Add between 1 and 12 colours, each with a name.')
+  if (new Set(colors.map((c) => c.name.trim().toLowerCase())).size < colors.length) throw new ProductError('Give each colour a different name.')
+  const colourPhotos: ColourPhotos = new Map()
+  for (const i of colors.keys()) {
+    const photo = form.get(`colour-photo-${i}`)
+    if (photo instanceof File && photo.size > 0) colourPhotos.set(i, photo)
+  }
   if (sizes.length < 1 || sizes.length > 12 || sizes.some((s) => s.length > 12)) throw new ProductError('Add between 1 and 12 sizes, separated by commas.')
   if (methods.length < 1 || !methods.every((m) => printMethods.includes(m))) throw new ProductError('Choose at least one print method.')
-  if (image && !productImageTypes.includes(image.type)) throw new ProductError('The photo must be a PNG, JPG or WebP image.')
-  if (image && image.size > maxProductImageBytes) throw new ProductError('The photo must be 5 MB or smaller.')
+  for (const photo of [...(image ? [image] : []), ...colourPhotos.values()]) {
+    if (!productImageTypes.includes(photo.type)) throw new ProductError('Photos must be PNG, JPG or WebP images.')
+    if (photo.size > maxProductImageBytes) throw new ProductError('Photos must be 5 MB or smaller.')
+  }
 
   return {
     product: {
@@ -81,12 +99,13 @@ export function parseProductForm(form: FormData): { product: ProductInput; image
       description,
       price,
       image: '',
-      colors: colors.map((c) => ({ name: c.name.trim(), hex: c.hex.toUpperCase() })),
+      colors: colors.map((c) => ({ name: c.name.trim(), hex: c.hex.toUpperCase(), ...(typeof c.image === 'string' && c.image && { image: c.image }) })),
       sizes,
       methods,
       active: form.get('active') === 'on',
     },
     image,
+    colourPhotos,
   }
 }
 
@@ -136,29 +155,63 @@ export async function setProductActive(id: string, active: boolean) {
   if (!data.length) throw new ProductError('That product no longer exists.')
 }
 
-/** Creates a product (when `id` is null) or updates one; uploads the new photo if given. */
-export async function saveProduct({ product, image }: { product: ProductInput; image: File | null }) {
-  const { id: existingId, image: _, ...fields } = product
-  if (existingId) {
-    const { data: current, error } = await db.from('products').select('image').eq('id', existingId).maybeSingle()
-    if (error) throw new Error(error.message)
-    if (!current) throw new ProductError('That product no longer exists.')
-    const update: Record<string, unknown> = { ...fields }
-    if (image) update.image = await uploadImage(existingId, image)
-    const { error: updateError } = await db.from('products').update(update).eq('id', existingId)
-    if (updateError) throw productSaveError(updateError)
-    if (image) await removeImage(current.image)
-    return existingId
-  }
+/**
+ * The colours to save, with new photos uploaded. A colour may otherwise only keep a photo this product already has.
+ * Replaced colour photos stay in the bucket: past orders still show them.
+ */
+async function withPhotos(productId: string, colors: Product['colors'], photos: ColourPhotos, current: Product['colors'], uploaded: string[]) {
+  const known = new Set(current.map((c) => c.image))
+  const kept = colors.map((c) => ({ ...c, image: known.has(c.image) ? c.image : undefined }))
+  const missing = colourMissingPhoto(
+    kept.filter((_, i) => !photos.has(i)),
+    current,
+  )
+  if (missing) throw new ProductError(`Add a photo of ${missing.name}.`)
+  return Promise.all(
+    kept.map(async ({ name, hex, image }, i) => {
+      const photo = photos.get(i)
+      if (photo) {
+        image = await uploadImage(productId, photo)
+        uploaded.push(image)
+      }
+      return { name, hex, ...(image && { image }) }
+    }),
+  )
+}
 
-  if (!image) throw new ProductError('Add a product photo.')
-  const id = await freeId(fields.name)
-  const { data: last } = await db.from('products').select('sort_order').order('sort_order', { ascending: false }).limit(1).maybeSingle()
-  const imageUrl = await uploadImage(id, image)
-  const { error } = await db.from('products').insert({ id, ...fields, image: imageUrl, sort_order: (last?.sort_order ?? 0) + 1 })
-  if (error) {
-    await removeImage(imageUrl)
-    throw productSaveError(error)
+/** Creates a product (when `id` is null) or updates one; uploads the new photos if given. */
+export async function saveProduct({ product, image, colourPhotos }: ReturnType<typeof parseProductForm>) {
+  const { id: existingId, image: _, ...fields } = product
+  // Removed again if the product can't be saved.
+  const uploaded: string[] = []
+  try {
+    if (existingId) {
+      const { data: current, error } = await db.from('products').select('image, colors').eq('id', existingId).maybeSingle()
+      if (error) throw new Error(error.message)
+      if (!current) throw new ProductError('That product no longer exists.')
+      const update: Record<string, unknown> = { ...fields, colors: await withPhotos(existingId, fields.colors, colourPhotos, current.colors, uploaded) }
+      if (image) {
+        update.image = await uploadImage(existingId, image)
+        uploaded.push(update.image as string)
+      }
+      const { error: updateError } = await db.from('products').update(update).eq('id', existingId)
+      if (updateError) throw productSaveError(updateError)
+      uploaded.length = 0
+      if (image) await removeImage(current.image)
+      return existingId
+    }
+
+    if (!image) throw new ProductError('Add a product photo.')
+    const id = await freeId(fields.name)
+    const { data: last } = await db.from('products').select('sort_order').order('sort_order', { ascending: false }).limit(1).maybeSingle()
+    const imageUrl = await uploadImage(id, image)
+    uploaded.push(imageUrl)
+    const colors = await withPhotos(id, fields.colors, colourPhotos, [], uploaded)
+    const { error } = await db.from('products').insert({ id, ...fields, colors, image: imageUrl, sort_order: (last?.sort_order ?? 0) + 1 })
+    if (error) throw productSaveError(error)
+    return id
+  } catch (error) {
+    await Promise.allSettled(uploaded.map(removeImage))
+    throw error
   }
-  return id
 }

@@ -44,7 +44,7 @@ Each message sends two emails, both styled like the site (templates in `src/lib/
 1. **To you**, with the visitor's details and message. Replying goes straight to the visitor.
 2. **To the visitor**, confirming we got their message, with a copy of it. This one is only sent once `CONTACT_FROM_EMAIL` is set: until then messages to you come from Resend's test sender (`onboarding@resend.dev`), which can only deliver to the email address you signed up to Resend with.
 
-The same settings send order emails: a new order goes to `CONTACT_TO_EMAIL`, and once `CONTACT_FROM_EMAIL` is set the customer gets a confirmation and an email each time their order status changes. A failed order email is logged and never blocks the order.
+The same settings send order emails: a new order goes to `CONTACT_TO_EMAIL`, and once `CONTACT_FROM_EMAIL` is set the customer gets a confirmation, a receipt when Paystack confirms their payment, and an email each time their order status changes (the Completed one includes the order details). Marking an order paid by hand in the admin doesn't send a receipt. A failed order email is logged and never blocks the order.
 
 Each visitor can send 5 messages per 10 minutes. Without `RESEND_API_KEY` and `CONTACT_TO_EMAIL` the site still runs, but the contact form tells visitors to use email or WhatsApp instead.
 
@@ -93,15 +93,15 @@ If some migrations were already run by hand in the SQL Editor, mark them as appl
 
 ### Netlify environment variables
 
-| Variable | Value |
-|---|---|
-| `SUPABASE_URL` | Production project URL |
-| `SUPABASE_PUBLISHABLE_KEY` | Production publishable key |
-| `SUPABASE_SECRET_KEY` | Production secret key (keep private) |
-| `RESEND_API_KEY` | Resend API key |
-| `CONTACT_TO_EMAIL` | Inbox that receives contact form messages |
-| `CONTACT_FROM_EMAIL` | Leave empty until the domain is verified in Resend; setting it turns on the visitor confirmation email |
-| `PAYSTACK_SECRET_KEY` | Paystack secret key (`sk_live_…`; `sk_test_…` while testing). Takes card and bank transfer payments; empty turns off online payment |
+| Variable                   | Value                                                                                                                               |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `SUPABASE_URL`             | Production project URL                                                                                                              |
+| `SUPABASE_PUBLISHABLE_KEY` | Production publishable key                                                                                                          |
+| `SUPABASE_SECRET_KEY`      | Production secret key (keep private)                                                                                                |
+| `RESEND_API_KEY`           | Resend API key                                                                                                                      |
+| `CONTACT_TO_EMAIL`         | Inbox that receives contact form messages                                                                                           |
+| `CONTACT_FROM_EMAIL`       | Leave empty until the domain is verified in Resend; setting it turns on the visitor confirmation email                              |
+| `PAYSTACK_SECRET_KEY`      | Paystack secret key (`sk_live_…`; `sk_test_…` while testing). Takes card and bank transfer payments; empty turns off online payment |
 
 Set these in Netlify under **Site configuration → Environment variables**, with scopes covering both **Builds** and **Functions**: the build checks the Supabase variables are present, and the functions read them at run time. Redeploy after changing them (**Deploys → Trigger deploy**).
 
@@ -135,4 +135,4 @@ Checkout ends with a **Payment** step offering card and bank transfer, both thro
 
 ## Managing products
 
-Add and edit products in the admin dashboard under **Products**: name, category, price, description, sizes, colours, print methods, photo, and whether it shows in the catalogue. Untick **Show in the catalogue** to hide a product instead of deleting it; past orders keep their own copy of the product as it was. Photos are uploaded to the `product-images` bucket. Add or delete categories in the **Categories** card on the same tab; a category can only be deleted once no product uses it, and the catalogue only shows filters for categories that have products. The starting products use images from `static/assets/` until you upload new ones.
+Add and edit products in the admin dashboard under **Products**: name, category, price, description, sizes, colours, print methods, photo, and whether it shows in the catalogue. Untick **Show in the catalogue** to hide a product instead of deleting it; past orders keep their own copy of the product as it was. Every new colour needs its own photo, shown when a customer chooses that colour; older colours without one use the main photo. Photos are uploaded to the `product-images` bucket. Add or delete categories in the **Categories** card on the same tab; a category can only be deleted once no product uses it, and the catalogue only shows filters for categories that have products. The starting products use images from `static/assets/` until you upload new ones.

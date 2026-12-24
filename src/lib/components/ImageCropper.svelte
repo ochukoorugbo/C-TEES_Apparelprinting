@@ -89,17 +89,17 @@
     return () => frame?.removeEventListener('wheel', wheel)
   })
 
-  /** The framed part of the photo as a JPEG, ready to upload. */
-  export async function toFile(): Promise<File> {
+  /** The framed part of the photo as a JPEG `width` pixels wide, ready to upload. */
+  export async function toFile(width = OUTPUT_WIDTH): Promise<File> {
     if (!img || !natural.w) throw new Error('The photo has not loaded yet.')
     const canvas = document.createElement('canvas')
-    canvas.width = OUTPUT_WIDTH
-    canvas.height = Math.round(OUTPUT_WIDTH * FRAME_H)
+    canvas.width = width
+    canvas.height = Math.round(width * FRAME_H)
     const ctx = canvas.getContext('2d')!
     ctx.fillStyle = '#f3efe8' // card background, shows through transparent PNGs
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(img, ox * OUTPUT_WIDTH, oy * OUTPUT_WIDTH, dims.w * OUTPUT_WIDTH, dims.h * OUTPUT_WIDTH)
+    ctx.drawImage(img, ox * width, oy * width, dims.w * width, dims.h * width)
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9))
     if (!blob) throw new Error('The photo could not be prepared.')
     const name = file.name.replace(/\.[^.]+$/, '') || 'photo'

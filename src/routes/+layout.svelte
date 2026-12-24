@@ -5,6 +5,7 @@
   import AdminHeader from '#lib/components/AdminHeader.svelte'
   import Footer from '#lib/components/Footer.svelte'
   import Header from '#lib/components/Header.svelte'
+  import Toast from '#lib/components/Toast.svelte'
 
   let { children } = $props()
   const admin = $derived(`${page.url.pathname}/`.startsWith(`${resolve('/admin')}/`))
@@ -22,3 +23,4 @@
   {@render children()}
   <Footer />
 {/if}
+<Toast />
