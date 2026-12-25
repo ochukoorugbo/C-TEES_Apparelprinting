@@ -4,8 +4,8 @@
   import { goto } from '$app/navigation'
   import { page } from '$app/state'
   import Button from '#lib/components/Button.svelte'
+  import CategoryManager from '#lib/components/CategoryManager.svelte'
   import Icon from '#lib/components/Icon.svelte'
-  import Modal from '#lib/components/Modal.svelte'
   import OrderCalendar from '#lib/components/OrderCalendar.svelte'
   import OrderDetails from '#lib/components/OrderDetails.svelte'
   import ProductForm from '#lib/components/ProductForm.svelte'
@@ -24,13 +24,11 @@
     type StoredOrder,
   } from '#lib/data.ts'
   import { downloadOrders } from '#lib/orders-csv.ts'
-  import { notify } from '#lib/toast.svelte.ts'
-  import type { SubmitFunction } from '$app/forms'
 
-  let { data, form } = $props()
+  let { data } = $props()
   const orders = $derived(data.orders)
   const products = $derived(data.products)
-  const categories = $derived(data.categories)
+  const categories = $derived(data.categories.map((c) => c.name))
   const tab = $derived(page.url.searchParams.get('tab') === 'products' ? 'products' : 'orders')
   const list = $derived(page.url.searchParams.get('view') === 'list')
 
@@ -73,29 +71,14 @@
   let viewRef = $state<string | null>(null)
   const view = $derived(orders.find((o) => o.reference === viewRef) ?? null)
 
-  // Products. `&edit=<id>` and `&add` open the product form, so the back button returns to the catalogue.
+  // Products. `&edit=<id>` and `&add` open the product form and `&categories` the Categories page, so the back button returns to the catalogue.
+  // `&category=<name>` opens the catalogue on one category.
   const productsLink = `${resolve('/admin')}?tab=products`
+  const managingCategories = $derived(page.url.searchParams.has('categories'))
   const adding = $derived(page.url.searchParams.has('add'))
   const editing = $derived(products.find((p) => p.id === page.url.searchParams.get('edit')) ?? null)
   const inShop = $derived(products.filter((p) => p.active).length)
   let pickedProduct = $state<string | null>(null)
-  let newCategory = $state('')
-  let categoryBusy = $state(false)
-  let saving = $state(false)
-  let confirming = $state.raw<{ form: HTMLFormElement; category: string } | null>(null)
-  const productCount = (category: string) => products.filter((p) => p.category === category).length
-  const deleting: SubmitFunction = ({ formData }) => {
-    saving = true
-    return async ({ result, update }) => {
-      confirming = null
-      try {
-        await update({ reset: false, navigate: false })
-        if (result.type === 'success') notify(`Deleted. ${formData.get('name')} is no longer a category.`)
-      } finally {
-        saving = false
-      }
-    }
-  }
 </script>
 
 <svelte:head><title>{tab === 'orders' ? 'Orders' : 'Products'} · C-TEES admin</title></svelte:head>
@@ -204,64 +187,24 @@
         />
       {/key}
     </div>
+  {:else if managingCategories}
+    <div class="shell">
+      <CategoryManager categories={data.categories} {products} productsLink={(category) => `${productsLink}&category=${encodeURIComponent(category)}`} />
+    </div>
   {:else}
     <div class="shell">
       <div class="admin-head orders-head products-head">
         <h1>{inShop} {inShop === 1 ? 'product' : 'products'} in the shop</h1>
         <a class="btn btn-primary" href="{productsLink}&add"><Icon name="plus" /> Add product</a>
       </div>
-      <ProductGrid {products} {categories} bind:picked={pickedProduct} editLink={(id) => `${productsLink}&edit=${encodeURIComponent(id)}`} />
-      <section class="admin-card" id="categories">
-        <div class="admin-card-title">
-          <div>
-            <h2>Categories</h2>
-            <p>Group products in the catalogue. A category can be deleted once no product uses it.</p>
-          </div>
-        </div>
-        <div class="admin-categories">
-          {#each categories as c (c)}
-            {@const used = productCount(c)}
-            <form method="POST" action="?/deleteCategory" use:enhance={deleting}>
-              <input type="hidden" name="name" value={c} />
-              <b>{c}</b>
-              <span>{used} {used === 1 ? 'product' : 'products'}</span>
-              <button
-                class="view-btn"
-                type="button"
-                onclick={(e) => (confirming = { form: e.currentTarget.form!, category: c })}
-                disabled={used > 0 || categoryBusy || saving}
-                title={used > 0 ? 'Move or delete its products first' : `Delete ${c}`}
-                aria-label="Delete {c}"
-              >
-                <Icon name="trash" />
-              </button>
-            </form>
-          {/each}
-          <form
-            class="add-category"
-            method="POST"
-            action="?/addCategory"
-            use:enhance={() => {
-              categoryBusy = true
-              return async ({ result, update }) => {
-                categoryBusy = false
-                await update({ reset: result.type === 'success', navigate: false })
-                if (result.type === 'success') {
-                  newCategory = ''
-                  notify(`Saved. ${result.data?.addedCategory} is added to your categories.`)
-                }
-              }
-            }}
-          >
-            <label class="field">
-              <span>New category</span>
-              <input name="name" bind:value={newCategory} placeholder="e.g. Hoodies" minlength="2" maxlength="40" required />
-            </label>
-            <Button type="submit" disabled={categoryBusy || newCategory.trim().length < 2}><Icon name="plus" /> Add category</Button>
-          </form>
-          {#if form?.categoryError}<div class="errors"><p>{form.categoryError}</p></div>{/if}
-        </div>
-      </section>
+      <ProductGrid
+        startCategory={page.url.searchParams.get('category')}
+        {products}
+        {categories}
+        categoriesLink="{productsLink}&categories"
+        bind:picked={pickedProduct}
+        editLink={(id) => `${productsLink}&edit=${encodeURIComponent(id)}`}
+      />
     </div>
   {/if}
 </main>
@@ -270,13 +213,4 @@
   {#key view.reference}
     <OrderDetails order={view} emailsCustomers={data.emailsCustomers} close={() => (viewRef = null)} />
   {/key}
-{/if}
-{#if confirming}
-  <Modal title="Delete this category?" icon="trash" tone="danger" busy={saving} close={() => (confirming = null)}>
-    <p><b>{confirming.category}</b> will be removed from the catalogue. No products use it.</p>
-    {#snippet actions()}
-      <Button variant="secondary" onclick={() => (confirming = null)} disabled={saving}>Keep category</Button>
-      <Button variant="danger" onclick={() => confirming?.form.requestSubmit()} disabled={saving}>{saving ? 'Saving…' : 'Delete category'}</Button>
-    {/snippet}
-  </Modal>
 {/if}

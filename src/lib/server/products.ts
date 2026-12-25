@@ -1,4 +1,5 @@
 import { colourMissingPhoto, maxProductImageBytes, printMethods, productImageTypes, type AdminProduct, type Category, type Product } from '#lib/data.ts'
+import { listCategories } from './categories.ts'
 import { db, PRODUCT_IMAGES_BUCKET } from './supabase.ts'
 
 type ProductRow = {
@@ -16,22 +17,26 @@ type ProductRow = {
 
 const columns = 'id, name, category, description, price, image, colors, sizes, methods, active'
 
-const toProduct = ({ active, ...row }: ProductRow): AdminProduct => ({ ...row, active })
+/** Adds each product's print positions, which come from its category. */
+async function toProducts(rows: ProductRow[], categories = listCategories()): Promise<AdminProduct[]> {
+  const positions = new Map((await categories).map((c) => [c.name, c.positions]))
+  return rows.map((row) => ({ ...row, positions: positions.get(row.category) }))
+}
 
 /** Products in catalogue order. Pass `includeInactive` for the admin view. */
-export async function listProducts(includeInactive = false): Promise<AdminProduct[]> {
+export async function listProducts(includeInactive = false, categories = listCategories()): Promise<AdminProduct[]> {
   let query = db.from('products').select(columns).order('sort_order').order('name')
   if (!includeInactive) query = query.eq('active', true)
   const { data, error } = await query.returns<ProductRow[]>()
   if (error) throw new Error(`Could not load products: ${error.message}`)
-  return data.map(toProduct)
+  return toProducts(data, categories)
 }
 
 /** Active products keyed by id, for pricing orders. */
 export async function activeProductsById(ids: string[]): Promise<Map<string, Product>> {
   const { data, error } = await db.from('products').select(columns).eq('active', true).in('id', ids).returns<ProductRow[]>()
   if (error) throw new Error(`Could not load products: ${error.message}`)
-  return new Map(data.map((row) => [row.id, toProduct(row)]))
+  return new Map((await toProducts(data)).map((product) => [product.id, product]))
 }
 
 export class ProductError extends Error {}

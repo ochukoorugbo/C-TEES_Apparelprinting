@@ -9,7 +9,7 @@ import {
   orderStatuses,
   itemPricing,
   maxPerSize,
-  printPositions,
+  productPositions,
   type ColourVariant,
   type Customer,
   type OrderEvent,
@@ -83,7 +83,7 @@ async function validateItems(input: OrderRequest['items'] | undefined): Promise<
           }),
         ),
       }))
-    const positions = printPositions.filter((p) => raw.positions?.includes(p))
+    const positions = productPositions(product).filter((p) => raw.positions?.includes(p))
     const files = (Array.isArray(raw.files) ? raw.files : [])
       .filter((f) => typeof f?.path === 'string' && uploadPath.test(f.path))
       .slice(0, 20)

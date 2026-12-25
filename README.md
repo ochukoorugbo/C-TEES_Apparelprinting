@@ -5,7 +5,7 @@ Storefront for custom-printed T-shirts, polos and caps. SvelteKit 3 + Svelte 5, 
 ## Setup
 
 1. **Create a Supabase project** at [supabase.com](https://supabase.com).
-2. **Create the database.** In the Supabase dashboard open **SQL Editor**, run each file in `supabase/migrations/` in order: paste its contents and click **Run**. `20261210000000_init.sql` creates the tables, a private `artwork` storage bucket and the starting product catalogue; `20261210120000_product_images.sql` creates the public `product-images` bucket for product photos; `20261222120000_payments_tracking_categories.sql` adds payments, order tracking and admin-managed categories.
+2. **Create the database.** In the Supabase dashboard open **SQL Editor**, run each file in `supabase/migrations/` in order: paste its contents and click **Run**. `20261210000000_init.sql` creates the tables, a private `artwork` storage bucket and the starting product catalogue; `20261210120000_product_images.sql` creates the public `product-images` bucket for product photos; `20261222120000_payments_tracking_categories.sql` adds payments, order tracking and admin-managed categories; `20261225120000_category_print_positions.sql` lets each category have its own print positions.
 3. **Add your keys.** Copy `.env.example` to `.env` and fill in the values from **Project Settings → API Keys**. The secret key gives full access to your data: keep it out of git and out of any browser code.
 4. **Create an admin account.** In **Authentication → Users**, click **Add user** and create a user with an email and password. Then run `supabase/add-admin.sql` in the SQL Editor, using that email:
 
@@ -69,6 +69,7 @@ For setting up the production Supabase project and server. Nothing carries over 
   - [ ] `supabase/migrations/20261210000000_init.sql`: tables, `artwork` bucket, starting products
   - [ ] `supabase/migrations/20261210120000_product_images.sql`: `product-images` bucket for product photos
   - [ ] `supabase/migrations/20261222120000_payments_tracking_categories.sql`: categories table, payment and delivery columns, order status history (renames existing statuses: New → Order Received, Under review → Under Review, Confirmed → In Production). Unlike the others, run this one only once.
+  - [ ] `supabase/migrations/20261225120000_category_print_positions.sql`: print positions for each category. Until it's run, every category offers the five standard positions; afterwards each starts with Front only, so add the rest under Products > Manage categories
 - [ ] **Turn off public sign-ups:** **Authentication → Sign In / Providers →** untick **Allow new users to sign up**. The site has no sign-up page and only admins can sign in.
 - [ ] **Create each admin:** **Authentication → Users → Add user** (email and password), then run `supabase/add-admin.sql` in the SQL Editor with their email:
 

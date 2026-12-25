@@ -2,7 +2,9 @@
   import { enhance } from '$app/forms'
   import { money, type AdminProduct } from '#lib/data.ts'
   import { notify } from '#lib/toast.svelte.ts'
+  import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
+  import Icon from './Icon.svelte'
 
   /** The catalogue as pictures. On a computer a click shows the product at the side; on a phone it opens for editing. */
   let {
@@ -10,10 +12,19 @@
     categories,
     picked = $bindable(),
     editLink,
-  }: { products: AdminProduct[]; categories: string[]; picked: string | null; editLink: (id: string) => string } = $props()
+    categoriesLink,
+    startCategory,
+  }: {
+    products: AdminProduct[]
+    categories: string[]
+    picked: string | null
+    editLink: (id: string) => string
+    categoriesLink: string
+    startCategory: string | null
+  } = $props()
 
   const phone = new MediaQuery('max-width: 899px')
-  let category = $state('All')
+  let category = $state(untrack(() => (startCategory && categories.includes(startCategory) ? startCategory : 'All')))
   let saving = $state(false)
   let error = $state('')
 
@@ -41,7 +52,7 @@
       <button aria-pressed={category === c} onclick={() => (category = c)}>{c} <span>{inCategory(c).length}</span></button>
     {/each}
   </div>
-  <a href="#categories" data-sveltekit-reset="false">Edit categories</a>
+  <a class="btn btn-secondary" href={categoriesLink}><Icon name="tag" /> Manage categories</a>
 </div>
 
 {#if shown.length}
