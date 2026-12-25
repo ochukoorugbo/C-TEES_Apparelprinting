@@ -1,4 +1,4 @@
-import { readJson, type OrderItem, type Product } from './data'
+import { readJson, withProduct, type OrderItem, type Product } from './data'
 
 const KEY = 'c-tees-cart'
 const DRAFTS_KEY = 'c-tees-drafts'
@@ -29,7 +29,7 @@ class Cart {
   /** Brings saved items up to date with the catalogue, so totals use today's prices. */
   refresh(products: Product[]) {
     if (!this.items.length) return
-    this.set(this.items.map((item) => ({ ...item, product: products.find((p) => p.id === item.product.id) ?? item.product })))
+    this.set(this.items.map((item) => withProduct(item, products.find((p) => p.id === item.product.id) ?? item.product)))
   }
 }
 

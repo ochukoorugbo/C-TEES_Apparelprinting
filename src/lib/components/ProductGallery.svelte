@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import { prefersReducedMotion } from 'svelte/motion'
   import type { Product } from '#lib/data.ts'
 
-  let { product }: { product: Product } = $props()
+  /** `startColour` opens the gallery on that colour's photo, if it has one. */
+  let { product, startColour }: { product: Product; startColour?: string } = $props()
 
   /** The product's own photo, then each colour that has a different one. */
   const photos = $derived.by(() => {
@@ -18,12 +20,21 @@
 
   const show = (index: number) => strip?.scrollTo({ left: index * strip.clientWidth, behavior: prefersReducedMotion.current ? 'instant' : 'smooth' })
 
+  const colourIndex = (color?: string) => {
+    const image = product.colors.find((c) => c.name === color)?.image
+    return photos.findIndex((photo) => photo.src === image)
+  }
+
   /** Moves to a colour's photo, if it has one. */
   export function showColour(color: string) {
-    const image = product.colors.find((c) => c.name === color)?.image
-    const index = photos.findIndex((photo) => photo.src === image)
+    const index = colourIndex(color)
     if (index >= 0) show(index)
   }
+
+  onMount(() => {
+    const index = colourIndex(startColour)
+    if (strip && index > 0) strip.scrollLeft = index * strip.clientWidth
+  })
 </script>
 
 <div class="product-gallery">

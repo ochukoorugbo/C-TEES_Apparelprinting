@@ -10,6 +10,7 @@
   const section = $derived.by(() => {
     if (current !== 'products') return ''
     if (page.url.searchParams.has('add')) return 'Add'
+    if (page.url.searchParams.has('categories')) return 'Categories'
     const id = page.url.searchParams.get('edit')
     return page.data.products?.some((p: { id: string }) => p.id === id) ? 'Edit' : ''
   })

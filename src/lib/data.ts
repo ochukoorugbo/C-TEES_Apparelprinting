@@ -11,6 +11,8 @@ export type Product = {
   colors: { name: string; hex: string; image?: string }[]
   sizes: string[]
   methods: string[]
+  /** Where it can be printed, from its category. Missing on products saved in older carts and orders. */
+  positions?: string[]
 }
 export type ColourVariant = {
   color: string
@@ -113,7 +115,16 @@ export const statusTone = (status: string) =>
           ? 'new'
           : 'working'
 export const paymentMethodLabels: Record<PaymentMethod, string> = { card: 'Card payment', transfer: 'Bank transfer' }
+/** The usual print positions: offered when setting up a category, and used where a product has none of its own. */
 export const printPositions = ['Front', 'Back', 'Left Chest', 'Left Sleeve', 'Right Sleeve']
+export const maxPrintPositions = 12
+export const productPositions = (product: Product) => product.positions ?? printPositions
+/** An item with today's details of its product, without any print position the product no longer offers. */
+export const withProduct = (item: OrderItem, product: Product): OrderItem => ({
+  ...item,
+  product,
+  positions: item.positions.filter((p) => productPositions(product).includes(p)),
+})
 export const artworkExtensions = ['.png', '.jpg', '.jpeg', '.pdf', '.svg']
 export const maxArtworkBytes = 15 * 1024 * 1024
 export const printMethods = ['Direct-to-Film (DTF)', 'Screen Printing', 'Embroidery']
@@ -284,7 +295,7 @@ export function newItem(product: Product): OrderItem {
     color: product.colors[0].name,
     sizes: sizes(),
     variants: [{ color: product.colors[0].name, sizes: sizes() }],
-    positions: ['Front'],
+    positions: [productPositions(product).find((p) => p === 'Front') ?? productPositions(product)[0]],
     designType: 'upload',
     files: [],
     designNotes: '',

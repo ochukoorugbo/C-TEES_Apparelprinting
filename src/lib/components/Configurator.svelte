@@ -17,7 +17,8 @@
     money,
     newItem,
     printingRate,
-    printPositions,
+    productPositions,
+    withProduct,
     quantitySummary,
     sumSizes,
     totalQty,
@@ -54,7 +55,7 @@
   /** The copy of a product already in the cart, or a new item. `product` is fresh from the database, so it replaces the saved details. */
   const savedItem = (product: Product): OrderItem => {
     const saved = cart.items.find((x) => x.product.id === product.id)
-    return saved ? { ...saved, product } : newItem(product)
+    return saved ? withProduct(saved, product) : newItem(product)
   }
 
   // Pick up unfinished choices for this product, if there are any; checkout always uses what's in the cart.
@@ -62,7 +63,7 @@
   const startingDraft = () => (checkout ? undefined : drafts.find(initial.id))
   const startingItem = () => {
     const draft = startingDraft()
-    return draft ? { ...draft, product: initial } : savedItem(initial)
+    return draft ? withProduct(draft, initial) : savedItem(initial)
   }
 
   let resumed = $state(!!startingDraft())
@@ -443,11 +444,19 @@
                 <h2 tabindex="-1">Design Options</h2>
                 <p>Choose your print positions, then upload artwork or request design assistance.</p>
               </div>
+              <div class="selected-product">
+                <ProductGallery product={item.product} startColour={variants[0]?.color} />
+                <div class="selected-product-text">
+                  <span>{item.product.category}</span>
+                  <h3>{item.product.name}</h3>
+                  <p>{money(item.product.price)} per piece</p>
+                </div>
+              </div>
               <fieldset>
                 <legend>Print positions <small>Select all that apply</small></legend>
                 <p class="position-charge-note">Each selected print position adds {money(printingRate())} per piece.</p>
                 <div class="position-grid">
-                  {#each printPositions as p (p)}
+                  {#each productPositions(item.product) as p (p)}
                     <button class={item.positions.includes(p) ? 'selected' : ''} onclick={() => togglePosition(p)}>
                       <span>
                         {#if item.positions.includes(p)}<i in:scale={{ duration: ms(260), start: 0.3, easing: backOut }}>✓</i>{/if}

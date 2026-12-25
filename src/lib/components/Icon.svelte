@@ -7,6 +7,7 @@
     | 'close'
     | 'plus'
     | 'trash'
+    | 'tag'
     | 'star'
     | 'cart'
     | 'sun'
@@ -39,6 +40,8 @@
     <path d="M12 5v14M5 12h14" />
   {:else if name === 'trash'}
     <path d="M5 7h14m-9 4v5m4-5v5M9 7l1-2h4l1 2m2 0-1 12H8L7 7" />
+  {:else if name === 'tag'}
+    <path d="M3 12V4h8l10 10-8 8zM7.5 8.5h.01" />
   {:else if name === 'star'}
     <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" />
   {:else if name === 'cart'}

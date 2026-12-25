@@ -1,5 +1,5 @@
 import { requireAdmin } from '#lib/server/auth.ts'
-import { addCategory, CategoryError, deleteCategory, listCategories } from '#lib/server/categories.ts'
+import { addCategory, CategoryError, deleteCategory, listCategories, setCategoryPositions } from '#lib/server/categories.ts'
 import { emailsCustomers, sendStatusEmail } from '#lib/server/email.ts'
 import { listOrders, OrderError, setDeliveryDate, setOrderStatus, setPaymentStatus } from '#lib/server/orders.ts'
 import { listProducts, parseProductForm, ProductError, saveProduct, setProductActive } from '#lib/server/products.ts'
@@ -8,7 +8,8 @@ import type { Actions, PageServerLoad } from './$types'
 
 export const load: PageServerLoad = async (event) => {
   await requireAdmin(event)
-  const [orders, products, categories] = await Promise.all([listOrders(), listProducts(true), listCategories()])
+  const loading = listCategories()
+  const [orders, products, categories] = await Promise.all([listOrders(), listProducts(true, loading), loading])
   return { orders, products, categories, emailsCustomers }
 }
 
@@ -68,11 +69,22 @@ export const actions: Actions = {
     await requireAdmin(event)
     const form = await event.request.formData()
     try {
-      return { addedCategory: await addCategory(String(form.get('name') ?? '')) }
+      return { addedCategory: await addCategory(String(form.get('name') ?? ''), form.getAll('positions').map(String)) }
     } catch (error) {
       if (error instanceof CategoryError) return fail(400, { categoryError: error.message })
       console.error('Adding category failed', error)
       return fail(500, { categoryError: "We couldn't add the category. Please try again." })
+    }
+  },
+  categoryPositions: async (event) => {
+    await requireAdmin(event)
+    const form = await event.request.formData()
+    try {
+      await setCategoryPositions(String(form.get('name') ?? ''), form.getAll('positions').map(String))
+    } catch (error) {
+      if (error instanceof CategoryError) return fail(400, { categoryError: error.message })
+      console.error('Changing print positions failed', error)
+      return fail(500, { categoryError: "We couldn't save the print positions. Please try again." })
     }
   },
   deleteCategory: async (event) => {
