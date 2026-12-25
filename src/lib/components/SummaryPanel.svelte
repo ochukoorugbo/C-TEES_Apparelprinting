@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { colourSummary, deliveryEstimate, itemImage, itemPricing, money, orderPricing, type OrderItem } from '#lib/data.ts'
+  import { colourSummary, deliveryEstimate, itemImage, itemPricing, orderPricing, type OrderItem } from '#lib/data.ts'
   import Icon from './Icon.svelte'
+  import LiveMoney from './LiveMoney.svelte'
   import PriceLines from './PriceLines.svelte'
   import RemoveItemModal from './RemoveItemModal.svelte'
 
@@ -22,17 +23,17 @@
       <div>
         <b>{item.product.name}</b>
         <span>{price.qty} {price.qty === 1 ? 'piece' : 'pieces'} · {colourSummary(item)}</span>
-        <strong>{money(price.total)}</strong>
+        <strong><LiveMoney value={price.total} /></strong>
       </div>
       {#if all.length > 1}
         <button onclick={() => (removing = item)} aria-label="Remove product"><Icon name="trash" /></button>
       {/if}
     </div>
   {/each}
-  <PriceLines {totals} />
+  <PriceLines {totals} live />
   <div class="grand-total">
     <span>Estimated total</span>
-    <b>{money(totals.total)}</b>
+    <b><LiveMoney value={totals.total} /></b>
     <small>Final price confirmed after artwork review.</small>
   </div>
   <div class="delivery-estimate">

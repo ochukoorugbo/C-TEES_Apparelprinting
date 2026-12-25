@@ -1,5 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { backOut, cubicIn, cubicOut } from 'svelte/easing'
+  import { prefersReducedMotion } from 'svelte/motion'
+  import { fly, scale, slide } from 'svelte/transition'
   import { cart, drafts, withItem } from '#lib/cart.svelte.ts'
   import { rememberOrder } from '#lib/recent-orders.ts'
   import {
@@ -29,7 +32,9 @@
   import { notify } from '#lib/toast.svelte.ts'
   import Button from './Button.svelte'
   import Icon from './Icon.svelte'
+  import LiveMoney from './LiveMoney.svelte'
   import Modal from './Modal.svelte'
+  import ProductGallery from './ProductGallery.svelte'
   import QuantityRow from './QuantityRow.svelte'
   import SummaryPanel from './SummaryPanel.svelte'
 
@@ -64,6 +69,8 @@
   let item = $state.raw<OrderItem>(startingItem())
   const firstStep = () => (checkout ? 3 : 0)
   let step = $state(firstStep())
+  /** Which way the steps slide: 1 going forward, -1 going back. */
+  let direction = $state(1)
   let submitted = $state<{ ref: string; total: number; paymentError?: string } | null>(null)
   let paymentMethod = $state<PaymentMethod | null>(null)
   let errors = $state<string[]>([])
@@ -75,6 +82,8 @@
   let heading = $state<HTMLElement>()
   let errorBox = $state<HTMLElement>()
   let fileInput = $state<HTMLInputElement>()
+  let gallery = $state<ProductGallery>()
+  let colourColumns = $state<HTMLElement>()
   let draggingFile = $state(false)
   let askingForArtwork = $state(false)
   let confirmingPayment = $state(false)
@@ -115,13 +124,18 @@
     drafts.save(item)
   }
 
+  /** Transition length, or none for people who ask for reduced motion. */
+  const ms = (duration: number) => (prefersReducedMotion.current ? 0 : duration)
+
   /** Shows a step from its beginning, wherever the customer had scrolled to. */
   const goToStep = async (target: number) => {
+    direction = target < step ? -1 : 1
     step = target
     errors = []
     await tick()
     window.scrollTo({ top: 0, behavior: 'instant' })
-    heading?.querySelector('h2')?.focus({ preventScroll: true })
+    // The step being left is still sliding away, before the new one.
+    heading?.querySelector<HTMLElement>('.step-pane:last-child h2')?.focus({ preventScroll: true })
   }
   $effect(() => window.scrollTo({ top: 0, behavior: 'instant' }))
 
@@ -148,10 +162,22 @@
           : variants.filter((variant) => variant.color !== color)
         : [...variants, { color, sizes: Object.fromEntries(item.product.sizes.map((size) => [size, 0])) }],
     )
+    if (!selected) gallery?.showColour(color)
   }
+
+  /** A newly added colour joins at the end of the row, which may be out of view. */
+  const showLastColour = () => colourColumns?.scrollTo({ left: colourColumns.scrollWidth, behavior: prefersReducedMotion.current ? 'instant' : 'smooth' })
 
   const updateVariantQuantity = (color: string, size: string, quantity: number) =>
     setVariants(variants.map((variant) => (variant.color === color ? { ...variant, sizes: { ...variant.sizes, [size]: quantity } } : variant)))
+
+  // The row has no scrollbar, so a mouse can drag it. Touch and trackpads already scroll it.
+  const startDrag = (e: PointerEvent & { currentTarget: HTMLElement }) => {
+    if (e.pointerType === 'mouse' && e.button === 0 && !(e.target as Element).closest('button, input')) e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const drag = (e: PointerEvent & { currentTarget: HTMLElement }) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.scrollLeft -= e.movementX
+  }
 
   const togglePosition = (p: string) => update({ positions: item.positions.includes(p) ? item.positions.filter((x) => x !== p) : [...item.positions, p] })
 
@@ -345,259 +371,286 @@
     </div>
     <div class="shell config-layout">
       <section class="config-card" bind:this={heading}>
-        {#if step === 0}
-          <div class="config-title">
-            <span>STEP 1 OF 5</span>
-            <h2 tabindex="-1">Product Specifications</h2>
-            <p>Choose your colour and tell us how many of each size you need.</p>
-          </div>
-          <div class="selected-product">
-            <img src={item.product.image} alt="" />
-            <div>
-              <span>{item.product.category}</span>
-              <h3>{item.product.name}</h3>
-              <p>{money(item.product.price)} per piece</p>
-            </div>
-          </div>
-          {#if resumed}
-            <p class="notice resumed">We kept your unfinished choices. <button onclick={startOver}>Start over</button></p>
-          {/if}
-          <fieldset>
-            <legend>Product colours <small>{variants.length} selected</small></legend>
-            <div class="swatches">
-              {#each item.product.colors as c (c.name)}
-                <button class={variants.some((variant) => variant.color === c.name) ? 'selected' : ''} onclick={() => toggleColour(c.name)}>
-                  <i style:background={c.hex}></i>{c.name}
-                </button>
-              {/each}
-            </div>
-            <p class="selection-help">Select every colour you need, then set its size quantities below.</p>
-          </fieldset>
-          <fieldset>
-            <legend>Size &amp; quantity by colour <small>{totalQty(item)} total pieces</small></legend>
-            <div class="colour-quantity-groups">
-              {#each variants as variant (variant.color)}
-                {@const colour = item.product.colors.find((option) => option.name === variant.color)}
-                {@const variantTotal = sumSizes(variant.sizes)}
-                <section class="colour-quantity-group">
-                  <div class="colour-group-title">
-                    <div><i style:background={colour?.hex}></i><b>{variant.color}</b></div>
-                    <span>{variantTotal} {variantTotal === 1 ? 'piece' : 'pieces'}</span>
-                  </div>
-                  <div class="quantity-grid">
-                    {#each item.product.sizes as size (size)}
-                      <QuantityRow
-                        {size}
-                        colour={variant.color}
-                        value={variant.sizes[size] || 0}
-                        change={(quantity) => updateVariantQuantity(variant.color, size, quantity)}
-                      />
-                    {/each}
-                  </div>
-                </section>
-              {/each}
-            </div>
-          </fieldset>
-        {:else if step === 1}
-          <div class="config-title">
-            <span>STEP 2 OF 5</span>
-            <h2 tabindex="-1">Design Options</h2>
-            <p>Choose your print positions, then upload artwork or request design assistance.</p>
-          </div>
-          <fieldset>
-            <legend>Print positions <small>Select all that apply</small></legend>
-            <p class="position-charge-note">Each selected print position adds {money(printingRate())} per piece.</p>
-            <div class="position-grid">
-              {#each printPositions as p (p)}
-                <button class={item.positions.includes(p) ? 'selected' : ''} onclick={() => togglePosition(p)}>
-                  <span>{item.positions.includes(p) ? '✓' : ''}</span>{p}
-                </button>
-              {/each}
-            </div>
-          </fieldset>
-          <div class="design-options">
-            <button class={item.designType === 'upload' ? 'selected' : ''} onclick={() => update({ designType: 'upload' })}>
-              <span class="radio"></span><b>I have my design</b><small>Upload ready artwork for production.</small>
-            </button>
-            <button class={item.designType === 'assist' ? 'selected' : ''} onclick={() => update({ designType: 'assist' })}>
-              <span class="radio"></span><b>I need design assistance</b><small>Work with our designer. From {money(designAssistFee)}.</small>
-            </button>
-          </div>
-          <label
-            class="upload-zone"
-            class:dragging={draggingFile}
-            ondragover={(e) => (draggingFile = isFileDrag(e))}
-            ondragleave={() => (draggingFile = false)}
-            ondrop={dropFiles}
+        {#key step}
+          <div
+            class="step-pane"
+            in:fly={{ x: 70 * direction, duration: ms(300), delay: ms(70), easing: cubicOut }}
+            out:fly={{ x: -60 * direction, duration: ms(160), easing: cubicIn }}
           >
-            <Icon name="upload" />
-            <b>{draggingFile ? 'Drop to upload' : item.designType === 'upload' ? 'Drop your artwork here, or browse' : 'Upload reference images (optional)'}</b>
-            <span>PNG, JPG, PDF or SVG, up to 15 MB each</span>
-            <input bind:this={fileInput} type="file" multiple accept={artworkExtensions.join(',')} onchange={chooseFiles} />
-          </label>
-          {#if uploading > 0}<p class="upload-status">Uploading {uploading} {uploading === 1 ? 'file' : 'files'}…</p>{/if}
-          {#if item.files.length > 0}
-            <div class="file-list">
-              {#each item.files as f (f.path)}
-                <div><span>{f.name}</span><button onclick={() => update({ files: item.files.filter((x) => x.path !== f.path) })}>Remove</button></div>
-              {/each}
-            </div>
-          {/if}
-          <label class="field">
-            <span>{item.designType === 'assist' ? 'Describe your design requirements' : 'Design instructions (optional)'}</span>
-            <textarea
-              value={item.designNotes}
-              oninput={(e) => update({ designNotes: e.currentTarget.value })}
-              placeholder="Tell us about colours, placement, text or any important details…"></textarea>
-          </label>
-          {#if item.designType === 'assist'}
-            <p class="notice">A digital proof will be shared for your approval before production begins.</p>
-          {/if}
-        {:else if step === 2}
-          <div class="config-title">
-            <span>STEP 3 OF 5</span>
-            <h2 tabindex="-1">Review Your Order</h2>
-            <p>Check your selections and estimated pricing before adding your details.</p>
-          </div>
-          {#each currentItems as x, index (x.uid)}
-            {@const price = itemPricing(x)}
-            <article class="review-item">
-              <img src={itemImage(x)} alt="" />
-              <div class="review-body">
-                <div>
-                  <span>ITEM {index + 1}</span>
-                  <h3>{x.product.name}</h3>
-                  <button onclick={() => editItem(x)}>Edit item</button>
-                </div>
-                <dl>
-                  <div>
-                    <dt>Colours</dt>
-                    <dd>{colourSummary(x)}</dd>
-                  </div>
-                  <div>
-                    <dt>Size quantities</dt>
-                    <dd>{quantitySummary(x)}</dd>
-                  </div>
-                  <div>
-                    <dt>Print positions</dt>
-                    <dd>{x.positions.join(', ')}</dd>
-                  </div>
-                  <div>
-                    <dt>Design</dt>
-                    <dd>
-                      {x.designType === 'assist' ? 'Design assistance' : x.files.length ? x.files.map((f) => f.name).join(', ') : 'Waiting for your artwork'}
-                    </dd>
-                  </div>
-                </dl>
-                <div class="line-total"><span>{price.qty} × {money(x.product.price)} + printing</span><b>{money(price.total)}</b></div>
+            {#if step === 0}
+              <div class="config-title">
+                <span>STEP 1 OF 5</span>
+                <h2 tabindex="-1">Product Specifications</h2>
+                <p>Choose your colour and tell us how many of each size you need.</p>
               </div>
-            </article>
-          {/each}
-          <button class="add-product" onclick={exit}><Icon name="plus" /> Add another product</button>
-        {:else if step === 3}
-          <form bind:this={form} onsubmit={toPayment} novalidate>
-            <div class="config-title">
-              <span>STEP 4 OF 5</span>
-              <h2 tabindex="-1">Your Details</h2>
-              <p>Where should we send your proof and order updates?</p>
-            </div>
-            <div class="form-grid">
-              {#each customerFields as field (field.key)}
-                <label class="field {field.key === 'location' ? 'full' : ''}">
-                  <span>{field.label}{field.required ? ' *' : ''}</span>
-                  <input
-                    name={field.key}
-                    type={field.type}
-                    autocomplete={field.autocomplete}
-                    value={customer[field.key]}
-                    oninput={(e) => {
-                      customer[field.key] = e.currentTarget.value
-                      delete fieldErrors[field.key]
-                    }}
-                    placeholder={field.placeholder}
-                    required={field.required}
-                    aria-invalid={!!fieldErrors[field.key]}
-                    aria-describedby={fieldErrors[field.key] ? `error-${field.key}` : undefined}
-                  />
-                  {#if fieldErrors[field.key]}<small class="field-error" id="error-{field.key}">{fieldErrors[field.key]}</small>{/if}
-                </label>
-              {/each}
-              <label class="field full">
-                <span>Additional Instructions</span>
-                <textarea bind:value={customer.instructions} placeholder="Anything else we should know?"></textarea>
+              <div class="selected-product">
+                <ProductGallery bind:this={gallery} product={item.product} />
+                <div class="selected-product-text">
+                  <span>{item.product.category}</span>
+                  <h3>{item.product.name}</h3>
+                  <p>{money(item.product.price)} per piece</p>
+                </div>
+              </div>
+              {#if resumed}
+                <p class="notice resumed">We kept your unfinished choices. <button onclick={startOver}>Start over</button></p>
+              {/if}
+              <fieldset>
+                <legend>Product colours <small>{variants.length} selected</small></legend>
+                <div class="swatches">
+                  {#each item.product.colors as c (c.name)}
+                    <button class={variants.some((variant) => variant.color === c.name) ? 'selected' : ''} onclick={() => toggleColour(c.name)}>
+                      <i style:background={c.hex}></i>{c.name}
+                    </button>
+                  {/each}
+                </div>
+                <p class="selection-help">Select every colour you need, then set its size quantities below.</p>
+              </fieldset>
+              <fieldset>
+                <legend>Size &amp; quantity by colour <small>{totalQty(item)} total pieces</small></legend>
+                <div
+                  class="colour-quantity-groups"
+                  role="group"
+                  aria-label="Quantities by colour"
+                  bind:this={colourColumns}
+                  onpointerdown={startDrag}
+                  onpointermove={drag}
+                >
+                  {#each variants as variant (variant.color)}
+                    {@const colour = item.product.colors.find((option) => option.name === variant.color)}
+                    {@const variantTotal = sumSizes(variant.sizes)}
+                    <section class="colour-quantity-group" transition:slide={{ axis: 'x', duration: ms(240), easing: cubicOut }} onintroend={showLastColour}>
+                      <div class="colour-group-title">
+                        <div><i style:background={colour?.hex}></i><b>{variant.color}</b></div>
+                        <span>{variantTotal} {variantTotal === 1 ? 'piece' : 'pieces'}</span>
+                      </div>
+                      <div class="quantity-grid">
+                        {#each item.product.sizes as size (size)}
+                          <QuantityRow
+                            {size}
+                            colour={variant.color}
+                            value={variant.sizes[size] || 0}
+                            change={(quantity) => updateVariantQuantity(variant.color, size, quantity)}
+                          />
+                        {/each}
+                      </div>
+                    </section>
+                  {/each}
+                </div>
+              </fieldset>
+            {:else if step === 1}
+              <div class="config-title">
+                <span>STEP 2 OF 5</span>
+                <h2 tabindex="-1">Design Options</h2>
+                <p>Choose your print positions, then upload artwork or request design assistance.</p>
+              </div>
+              <fieldset>
+                <legend>Print positions <small>Select all that apply</small></legend>
+                <p class="position-charge-note">Each selected print position adds {money(printingRate())} per piece.</p>
+                <div class="position-grid">
+                  {#each printPositions as p (p)}
+                    <button class={item.positions.includes(p) ? 'selected' : ''} onclick={() => togglePosition(p)}>
+                      <span>
+                        {#if item.positions.includes(p)}<i in:scale={{ duration: ms(260), start: 0.3, easing: backOut }}>✓</i>{/if}
+                      </span>{p}
+                    </button>
+                  {/each}
+                </div>
+              </fieldset>
+              <div class="design-options">
+                <button class={item.designType === 'upload' ? 'selected' : ''} onclick={() => update({ designType: 'upload' })}>
+                  <span class="radio"></span><b>I have my design</b><small>Upload ready artwork for production.</small>
+                </button>
+                <button class={item.designType === 'assist' ? 'selected' : ''} onclick={() => update({ designType: 'assist' })}>
+                  <span class="radio"></span><b>I need design assistance</b><small>Work with our designer. From {money(designAssistFee)}.</small>
+                </button>
+              </div>
+              <label
+                class="upload-zone"
+                class:dragging={draggingFile}
+                ondragover={(e) => (draggingFile = isFileDrag(e))}
+                ondragleave={() => (draggingFile = false)}
+                ondrop={dropFiles}
+              >
+                <Icon name="upload" />
+                <b>
+                  {draggingFile ? 'Drop to upload' : item.designType === 'upload' ? 'Drop your artwork here, or browse' : 'Upload reference images (optional)'}
+                </b>
+                <span>PNG, JPG, PDF or SVG, up to 15 MB each</span>
+                <input bind:this={fileInput} type="file" multiple accept={artworkExtensions.join(',')} onchange={chooseFiles} />
               </label>
-            </div>
-            <div class="final-review">
-              <b>Ready to submit</b>
-              <span>
-                {currentItems.length} product {currentItems.length === 1 ? 'type' : 'types'} · {orderPieces} total pieces
-              </span>
-              <strong>{money(orderTotal)} estimated</strong>
-            </div>
-            <div class="config-actions">
-              <Button variant="secondary" onclick={() => goToStep(2)}>Back</Button>
-              <Button type="submit">Continue <Icon name="arrow" /></Button>
-            </div>
-          </form>
-        {:else}
-          <div class="config-title">
-            <span>STEP 5 OF 5</span>
-            <h2 tabindex="-1">Payment</h2>
-            <p>Choose your preferred payment method to complete your order.</p>
-          </div>
-          {#if payment.online}
-            <fieldset class="payment-methods">
-              <legend>Payment method</legend>
-              <button class:selected={paymentMethod === 'card'} aria-pressed={paymentMethod === 'card'} onclick={() => (paymentMethod = 'card')}>
-                <span class="payment-icon"><Icon name="card" /></span>
-                <span class="payment-copy">
-                  <b>Card Payment</b>
-                  <small>Pay securely using your debit or credit card.</small>
-                  <span class="card-brands"><i>VISA</i><i class="mastercard" aria-label="Mastercard"><span></span><span></span></i><i>Verve</i></span>
-                </span>
-                <span class="radio"></span>
-              </button>
-              <button class:selected={paymentMethod === 'transfer'} aria-pressed={paymentMethod === 'transfer'} onclick={() => (paymentMethod = 'transfer')}>
-                <span class="payment-icon"><Icon name="bank" /></span>
-                <span class="payment-copy">
-                  <b>Bank Transfer</b>
-                  <small>Transfer from your bank app to a one-time account number.</small>
-                </span>
-                <span class="radio"></span>
-              </button>
-            </fieldset>
-          {:else}
-            <p class="notice">Our team will contact you with payment details after reviewing your order.</p>
-          {/if}
-          <div class="config-actions">
-            <Button variant="secondary" onclick={() => goToStep(3)}>Back</Button>
-            <Button onclick={confirmPayment} disabled={submitting || (payment.online && !paymentMethod)}>
-              {submitting ? 'Submitting…' : payment.online ? 'Continue to Payment' : 'Submit Order'}
-              <Icon name="arrow" />
-            </Button>
-          </div>
-        {/if}
-        {#if errors.length > 0}
-          <div class="errors" role="alert" bind:this={errorBox}>
-            {#each errors as x (x)}<p>{x}</p>{/each}
-          </div>
-        {/if}
-        {#if step < 3}
-          <div class="config-actions">
-            {#if step > 0}
-              <Button variant="secondary" onclick={() => goToStep(step - 1)}>Back</Button>
+              {#if uploading > 0}<p class="upload-status">Uploading {uploading} {uploading === 1 ? 'file' : 'files'}…</p>{/if}
+              <div class="file-list">
+                {#each item.files as f (f.path)}
+                  <div transition:slide={{ duration: ms(240), easing: cubicOut }}>
+                    <span>{f.name}</span><button onclick={() => update({ files: item.files.filter((x) => x.path !== f.path) })}>Remove</button>
+                  </div>
+                {/each}
+              </div>
+              <label class="field">
+                <span>{item.designType === 'assist' ? 'Describe your design requirements' : 'Design instructions (optional)'}</span>
+                <textarea
+                  value={item.designNotes}
+                  oninput={(e) => update({ designNotes: e.currentTarget.value })}
+                  placeholder="Tell us about colours, placement, text or any important details…"></textarea>
+              </label>
+              {#if item.designType === 'assist'}
+                <p class="notice">A digital proof will be shared for your approval before production begins.</p>
+              {/if}
+            {:else if step === 2}
+              <div class="config-title">
+                <span>STEP 3 OF 5</span>
+                <h2 tabindex="-1">Review Your Order</h2>
+                <p>Check your selections and estimated pricing before adding your details.</p>
+              </div>
+              {#each currentItems as x, index (x.uid)}
+                {@const price = itemPricing(x)}
+                <article class="review-item">
+                  <img src={itemImage(x)} alt="" />
+                  <div class="review-body">
+                    <div>
+                      <span>ITEM {index + 1}</span>
+                      <h3>{x.product.name}</h3>
+                      <button onclick={() => editItem(x)}>Edit item</button>
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>Colours</dt>
+                        <dd>{colourSummary(x)}</dd>
+                      </div>
+                      <div>
+                        <dt>Size quantities</dt>
+                        <dd>{quantitySummary(x)}</dd>
+                      </div>
+                      <div>
+                        <dt>Print positions</dt>
+                        <dd>{x.positions.join(', ')}</dd>
+                      </div>
+                      <div>
+                        <dt>Design</dt>
+                        <dd>
+                          {x.designType === 'assist'
+                            ? 'Design assistance'
+                            : x.files.length
+                              ? x.files.map((f) => f.name).join(', ')
+                              : 'Waiting for your artwork'}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div class="line-total"><span>{price.qty} × {money(x.product.price)} + printing</span><b>{money(price.total)}</b></div>
+                  </div>
+                </article>
+              {/each}
+              <button class="add-product" onclick={exit}><Icon name="plus" /> Add another product</button>
+            {:else if step === 3}
+              <form bind:this={form} onsubmit={toPayment} novalidate>
+                <div class="config-title">
+                  <span>STEP 4 OF 5</span>
+                  <h2 tabindex="-1">Your Details</h2>
+                  <p>Where should we send your proof and order updates?</p>
+                </div>
+                <div class="form-grid">
+                  {#each customerFields as field (field.key)}
+                    <label class="field {field.key === 'location' ? 'full' : ''}">
+                      <span>{field.label}{field.required ? ' *' : ''}</span>
+                      <input
+                        name={field.key}
+                        type={field.type}
+                        autocomplete={field.autocomplete}
+                        value={customer[field.key]}
+                        oninput={(e) => {
+                          customer[field.key] = e.currentTarget.value
+                          delete fieldErrors[field.key]
+                        }}
+                        placeholder={field.placeholder}
+                        required={field.required}
+                        aria-invalid={!!fieldErrors[field.key]}
+                        aria-describedby={fieldErrors[field.key] ? `error-${field.key}` : undefined}
+                      />
+                      {#if fieldErrors[field.key]}<small class="field-error" id="error-{field.key}">{fieldErrors[field.key]}</small>{/if}
+                    </label>
+                  {/each}
+                  <label class="field full">
+                    <span>Additional Instructions</span>
+                    <textarea bind:value={customer.instructions} placeholder="Anything else we should know?"></textarea>
+                  </label>
+                </div>
+                <div class="final-review">
+                  <b>Ready to submit</b>
+                  <span>
+                    {currentItems.length} product {currentItems.length === 1 ? 'type' : 'types'} · {orderPieces} total pieces
+                  </span>
+                  <strong>{money(orderTotal)} estimated</strong>
+                </div>
+                <div class="config-actions">
+                  <Button variant="secondary" onclick={() => goToStep(2)}>Back</Button>
+                  <Button type="submit">Continue <Icon name="arrow" /></Button>
+                </div>
+              </form>
             {:else}
-              <span></span>
+              <div class="config-title">
+                <span>STEP 5 OF 5</span>
+                <h2 tabindex="-1">Payment</h2>
+                <p>Choose your preferred payment method to complete your order.</p>
+              </div>
+              {#if payment.online}
+                <fieldset class="payment-methods">
+                  <legend>Payment method</legend>
+                  <button class:selected={paymentMethod === 'card'} aria-pressed={paymentMethod === 'card'} onclick={() => (paymentMethod = 'card')}>
+                    <span class="payment-icon"><Icon name="card" /></span>
+                    <span class="payment-copy">
+                      <b>Card Payment</b>
+                      <small>Pay securely using your debit or credit card.</small>
+                      <span class="card-brands"><i>VISA</i><i class="mastercard" aria-label="Mastercard"><span></span><span></span></i><i>Verve</i></span>
+                    </span>
+                    <span class="radio"></span>
+                  </button>
+                  <button
+                    class:selected={paymentMethod === 'transfer'}
+                    aria-pressed={paymentMethod === 'transfer'}
+                    onclick={() => (paymentMethod = 'transfer')}
+                  >
+                    <span class="payment-icon"><Icon name="bank" /></span>
+                    <span class="payment-copy">
+                      <b>Bank Transfer</b>
+                      <small>Transfer from your bank app to a one-time account number.</small>
+                    </span>
+                    <span class="radio"></span>
+                  </button>
+                </fieldset>
+              {:else}
+                <p class="notice">Our team will contact you with payment details after reviewing your order.</p>
+              {/if}
+              <div class="config-actions">
+                <Button variant="secondary" onclick={() => goToStep(3)}>Back</Button>
+                <Button onclick={confirmPayment} disabled={submitting || (payment.online && !paymentMethod)}>
+                  {submitting ? 'Submitting…' : payment.online ? 'Continue to Payment' : 'Submit Order'}
+                  <Icon name="arrow" />
+                </Button>
+              </div>
             {/if}
-            <Button onclick={next}>Continue <Icon name="arrow" /></Button>
+            {#if errors.length > 0}
+              <div class="errors" role="alert" bind:this={errorBox}>
+                {#each errors as x (x)}<p>{x}</p>{/each}
+              </div>
+            {/if}
+            {#if step < 3}
+              <div class="config-actions">
+                {#if step > 0}
+                  <Button variant="secondary" onclick={() => goToStep(step - 1)}>Back</Button>
+                {:else}
+                  <span></span>
+                {/if}
+                <Button onclick={next}>Continue <Icon name="arrow" /></Button>
+              </div>
+            {/if}
           </div>
-        {/if}
+        {/key}
       </section>
       <SummaryPanel items={cart.items} active={item} remove={removeFromSummary} />
     </div>
     <div class="mobile-total">
       {#if step > 0}<Button variant="secondary" onclick={() => goToStep(step - 1)}>Back</Button>{/if}
-      <div><span>Estimated total</span><b>{money(orderTotal)}</b></div>
+      <div><span>Estimated total</span><b><LiveMoney value={orderTotal} /></b></div>
       {#if step === 3}
         <Button onclick={() => form?.requestSubmit()}>Continue</Button>
       {:else if step === 4}

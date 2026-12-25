@@ -272,26 +272,42 @@ footer { background: #0e2037; color: #bbc4ce; padding: 70px 0 28px; }
 .config-top button { border: 0; background: none; color: var(--navy); font-weight: 700; }
 .progress { background: white; border: 1px solid var(--border); border-radius: 10px; display: grid; grid-template-columns: repeat(5, 1fr); padding: 17px; margin-bottom: 24px; }
 .progress button { position: relative; border: 0; background: none; display: flex; align-items: center; gap: 9px; color: #a3a7ac; font-size: 13px; }
-.progress button::after { content: ""; position: absolute; height: 1px; width: 24%; background: #e2e2e2; right: 8px; }
+/* The line to the next step, which fills in when this one is finished. */
+.progress button::after { content: ""; position: absolute; height: 2px; width: 24%; background: linear-gradient(currentColor, currentColor) no-repeat #e2e2e2; background-size: 0 100%; right: 8px; transition: background-size .4s cubic-bezier(.3,.9,.3,1); }
+.progress button.done::after { background-size: 100% 100%; }
 .progress button:last-child::after { display: none; }
-.progress button > span { width: 27px; height: 27px; display: grid; place-items: center; border: 1px solid #c9cdd1; border-radius: 50%; font-size: 13px; }
+.progress button > span { width: 27px; height: 27px; display: grid; place-items: center; border: 1px solid #c9cdd1; border-radius: 50%; font-size: 13px; transition: background-color .25s ease, transform .35s cubic-bezier(.3,1.5,.5,1); }
 .progress button.active { color: var(--navy); }
-.progress button.active > span { color: white; background: var(--navy); border-color: var(--navy); }
+.progress button.active > span { color: white; background: var(--navy); border-color: var(--navy); transform: scale(1.14); }
 .progress button.done { color: #4c725a; }
 .progress button.done > span { background: #e3f1e7; border-color: #c5dfcd; }
 html[data-theme="dark"] .config-top button { color: #f3f6fa; }
 .config-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
 .config-card, .summary-panel { background: white; border: 1px solid var(--border); border-radius: 10px; padding: 34px; }
+/* Steps slide past each other in the same cell. */
+.config-card { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; overflow-x: clip; }
+.step-pane { grid-area: 1 / 1; min-width: 0; }
 .config-title { border-bottom: 1px solid var(--border); padding-bottom: 25px; margin-bottom: 27px; }
 .config-title > span { color: var(--orange-dark); font-size: 13px; letter-spacing: .16em; font-weight: 800; }
 .config-title h2 { color: var(--navy); font-size: 28px; margin: 7px 0 7px; }
 .config-title p { color: var(--muted); font-size: 13px; }
-.selected-product { display: flex; gap: 17px; align-items: center; padding: 14px; background: #faf8f4; border-radius: 8px; margin-bottom: 28px; }
-.selected-product img { width: 85px; height: 72px; object-fit: cover; border-radius: 5px; }
-.selected-product span { font-size: 13px; color: var(--orange-dark); font-weight: 800; text-transform: uppercase; }
-.selected-product h3 { color: var(--navy); font-size: 15px; margin: 3px 0; }
-.selected-product p { color: var(--muted); font-size: 13px; }
-fieldset { border: 0; padding: 0; margin: 0 0 28px; }
+.selected-product { background: #faf8f4; border-radius: 8px; margin-bottom: 28px; overflow: hidden; }
+.selected-product-text { padding: 14px; }
+.selected-product-text span { font-size: 13px; color: var(--orange-dark); font-weight: 800; text-transform: uppercase; }
+.selected-product-text h3 { color: var(--navy); font-size: 15px; margin: 3px 0; }
+.selected-product-text p { color: var(--muted); font-size: 13px; }
+.product-gallery { position: relative; min-width: 0; color: #14181d; }
+.gallery-photos { display: flex; aspect-ratio: 6 / 5; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.gallery-photos::-webkit-scrollbar { display: none; }
+.gallery-photos:focus-visible { outline: 3px solid var(--orange); outline-offset: -3px; }
+.gallery-photos img { flex: 0 0 100%; width: 100%; height: 100%; object-fit: cover; scroll-snap-align: start; scroll-snap-stop: always; }
+.gallery-count { position: absolute; top: 15px; right: 20px; font-size: 13px; text-shadow: 0 0 5px white; pointer-events: none; }
+.gallery-dots { position: absolute; bottom: 2px; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; }
+/* The dot is small; the button around it is easier to tap. */
+.gallery-dots button { width: 24px; height: 32px; padding: 0; border: 0; background: none; display: grid; place-items: center; pointer-events: auto; }
+.gallery-dots button::before { content: ""; width: 12px; height: 12px; border: 1.5px solid white; border-radius: 50%; box-shadow: 0 0 3px rgba(0,0,0,.45); }
+.gallery-dots button[aria-current="true"]::before { background: white; }
+fieldset { min-width: 0; border: 0; padding: 0; margin: 0 0 28px; }
 legend { color: var(--navy); font-size: 13px; font-weight: 800; margin-bottom: 14px; width: 100%; }
 legend small { float: right; color: var(--muted); font-size: 13px; font-weight: 500; }
 .swatches { display: flex; flex-wrap: wrap; gap: 9px; }
@@ -299,22 +315,28 @@ legend small { float: right; color: var(--muted); font-size: 13px; font-weight: 
 .swatches i { width: 20px; height: 20px; border-radius: 50%; border: 1px solid #d6d6d6; }
 .swatches button.selected { border: 2px solid var(--navy); padding: 7px 12px 7px 7px; color: var(--navy); font-weight: 700; }
 .selection-help { color: var(--muted); font-size: 13px; margin-top: 9px; }
-.colour-quantity-groups { display: grid; gap: 13px; }
-.colour-quantity-group { border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: #fcfbf9; }
+/* One column per colour, scrolling sideways. Spaced by margins, not a gap, so the space opens and closes with each column. */
+.colour-quantity-groups { display: flex; margin-right: -13px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; user-select: none; }
+.colour-quantity-groups::-webkit-scrollbar { display: none; }
+.colour-quantity-groups:has(> :nth-child(4)) { cursor: grab; }
+.colour-quantity-groups:active:has(> :nth-child(4)) { cursor: grabbing; }
+.colour-quantity-group { flex: 1 0 auto; width: 186px; max-width: 340px; margin-right: 13px; border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: #fcfbf9; }
 .colour-group-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .colour-group-title > div { display: flex; align-items: center; gap: 8px; }
 .colour-group-title i { width: 18px; height: 18px; border: 1px solid #d1d1d1; border-radius: 50%; }
 .colour-group-title b { color: var(--navy); font-size: 13px; }
 .colour-group-title > span { color: var(--muted); font-size: 13px; }
-.quantity-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-.qty-row { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--border); padding: 10px; border-radius: 7px; }
+.quantity-grid { display: grid; gap: 10px; }
+.qty-row { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--border); padding: 1px 10px; border-radius: 7px; }
 .qty-row > b { color: var(--navy); font-size: 13px; }
 .qty-row > div { display: flex; align-items: center; }
-.qty-row button { width: 44px; height: 44px; font-size: 18px; border: 0; background: #f2f2f0; color: var(--navy); border-radius: 4px; }
+.qty-row button { position: relative; width: 28px; height: 28px; font-size: 16px; line-height: 1; border: 0; background: #f2f2f0; color: var(--navy); border-radius: 4px; }
+/* Taps just outside the small button still count. */
+.qty-row button::after { content: ""; position: absolute; inset: -8px -5px; }
 .qty-row button:disabled { opacity: .4; cursor: default; }
-.qty-row input { width: 58px; height: 44px; margin-inline: 6px; border: 1px solid #c8ced5; border-radius: 6px; background: white; color: var(--navy); text-align: center; font-size: 16px; font-weight: 700; }
+.qty-row input { width: 50px; height: 44px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink); text-align: center; font-size: 16px; font-weight: 700; }
 .qty-row input:focus { outline: 2px solid var(--orange); outline-offset: 1px; }
-html[data-theme="dark"] .qty-row input { background: #102033; border-color: #506176; color: #f3f6fa; }
+html[data-theme="dark"] .qty-row input { background: none; color: #f3f6fa; }
 .config-actions { display: flex; justify-content: space-between; padding-top: 25px; border-top: 1px solid var(--border); }
 .errors { background: #fff2ef; color: #a7402d; padding: 12px 16px; border-radius: 6px; margin: 15px 0; font-size: 13px; }
 .errors p + p { margin-top: 4px; }
@@ -350,6 +372,17 @@ html[data-theme="dark"] .qty-row input { background: #102033; border-color: #506
 .position-grid button span { width: 18px; height: 18px; border: 1px solid #bbb; border-radius: 4px; }
 .position-grid button.selected { border: 2px solid var(--navy); color: var(--navy); font-weight: 700; }
 .position-grid button.selected span { color: white; border-color: var(--navy); background: var(--navy); }
+.position-grid button i { display: block; font-style: normal; line-height: 16px; }
+.swatches button, .position-grid button, .design-options button, .qty-row button { transition: transform .15s ease; }
+.swatches button:active, .position-grid button:active { transform: scale(.95); }
+.design-options button:active { transform: scale(.98); }
+.qty-row button:active:not(:disabled) { transform: scale(.88); }
+.config-card .swatches i { transition: transform .26s cubic-bezier(.3,1.8,.5,1); }
+.config-card .swatches .selected i { transform: scale(1.12); }
+@media (prefers-reduced-motion: reduce) {
+  .progress button::after, .progress button > span, .config-card .swatches i, .swatches button, .position-grid button, .design-options button, .qty-row button { transition: none; }
+  .config-card button:active, .config-card .qty-row button:active:not(:disabled) { transform: none; }
+}
 .design-options { margin-bottom: 20px; }
 .design-options button { min-height: 100px; }
 .upload-zone { min-height: 135px; border: 1.5px dashed #b9bec4; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--navy); cursor: pointer; background: #fbfbfa; }
@@ -360,9 +393,7 @@ html[data-theme="dark"] .qty-row input { background: #102033; border-color: #506
 .upload-zone input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .upload-zone:focus-within { outline: 2px solid var(--orange); outline-offset: 2px; }
 .upload-zone.dragging { border: 2px solid var(--orange); }
-.file-list { margin-top: 10px; }
-.file-list div { background: #f4f6f7; padding: 9px 12px; display: flex; justify-content: space-between; font-size: 13px; border-radius: 5px; }
-.file-list div + div { margin-top: 5px; }
+.file-list div { margin-top: 8px; background: #f4f6f7; padding: 9px 12px; display: flex; justify-content: space-between; font-size: 13px; border-radius: 5px; }
 .file-list button { border: 0; background: none; color: #a43b2b; }
 .field { display: flex; flex-direction: column; gap: 7px; margin-top: 19px; }
 .field > span { color: var(--navy); font-size: 13px; font-weight: 700; }
@@ -637,7 +668,6 @@ html[data-theme="dark"] a:focus-visible { outline: 3px solid #f28c28; outline-of
   .progress b { display: none; }
   .progress button { justify-content: center; }
   .progress button::after { width: 35%; right: -18%; }
-  .quantity-grid { grid-template-columns: 1fr 1fr; }
   .about-hero-grid, .capability, .contact-grid { grid-template-columns: 1fr; gap: 45px; }
   .about-content-grid { grid-template-columns: 1fr; gap: 35px; }
   .about-hero-grid img { height: 350px; }
@@ -698,7 +728,7 @@ html[data-theme="dark"] a:focus-visible { outline: 3px solid #f28c28; outline-of
   .summary-panel { display: none; }
   /* The bar fixed to the bottom has these buttons on phones. */
   .config-actions { display: none; }
-  .quantity-grid, .choice-cards, .design-options, .form-grid { grid-template-columns: 1fr; }
+  .choice-cards, .design-options, .form-grid { grid-template-columns: 1fr; }
   .form-grid .full { grid-column: 1; }
   .position-grid { grid-template-columns: 1fr 1fr; }
   .review-item { grid-template-columns: 75px 1fr; }
