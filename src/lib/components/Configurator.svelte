@@ -30,7 +30,7 @@
     type Product,
   } from '#lib/data.ts'
   import { go } from '#lib/nav.ts'
-  import { notify } from '#lib/toast.svelte.ts'
+  import { notify, notifyLoading, stopLoading } from '#lib/toast.svelte.ts'
   import Button from './Button.svelte'
   import Icon from './Icon.svelte'
   import LiveMoney from './LiveMoney.svelte'
@@ -185,7 +185,11 @@
   /** Uploads each chosen file straight away, so it survives leaving the configurator. */
   const addFiles = async (chosen: File[]) => {
     errors = []
+    if (!chosen.length) return
     uploading += chosen.length
+    let added = 0
+    const showUploading = () => notifyLoading(`Uploading ${uploading} ${uploading === 1 ? 'file' : 'files'}…`)
+    showUploading()
     await Promise.all(
       chosen.map(async (file) => {
         try {
@@ -207,13 +211,18 @@
           })
           if (!upload.ok) throw new Error(`${file.name}: upload failed. Please try again.`)
           update({ files: [...item.files, { name: result.name, path: result.path }] })
+          added += 1
         } catch (err) {
           errors = [...errors, err instanceof Error ? err.message : `${file.name}: upload failed.`]
         } finally {
           uploading -= 1
+          if (uploading) showUploading()
         }
       }),
     )
+    if (uploading) return
+    if (added && !errors.length) notify(`Uploaded. Your ${added === 1 ? 'file is' : 'files are'} added.`)
+    else stopLoading()
   }
 
   const chooseFiles = (e: Event & { currentTarget: HTMLInputElement }) => {
@@ -301,6 +310,7 @@
     if (submitting) return
     errors = []
     submitting = true
+    notifyLoading(payment.online ? 'Opening the payment page…' : 'Submitting your order…')
     try {
       // The server re-prices everything from the database; only choices are sent.
       const response = await fetch('/api/orders', {
@@ -329,11 +339,13 @@
         return
       }
       submitted = { ref: result.reference, total: result.total, paymentError: result.paymentError }
+      stopLoading()
       submitting = false
       confirmingPayment = false
     } catch (err) {
       confirmingPayment = false
       errors = [err instanceof Error ? err.message : 'We could not submit your order. Please try again.']
+      stopLoading()
       submitting = false
     }
   }

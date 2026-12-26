@@ -2,6 +2,7 @@
   import { enhance } from '$app/forms'
   import Button from '#lib/components/Button.svelte'
   import Icon from '#lib/components/Icon.svelte'
+  import { notify, notifyLoading, stopLoading } from '#lib/toast.svelte.ts'
   import { phoneLink, site } from '#lib/site.ts'
 
   let { form } = $props()
@@ -60,10 +61,14 @@
       method="POST"
       use:enhance={() => {
         sending = true
+        notifyLoading('Sending your message…')
         return async ({ result, update }) => {
           await update()
           sending = false
-          if (result.type === 'success') sent = true
+          if (result.type === 'success') {
+            sent = true
+            notify('Sent. We’ll reply within one business day.')
+          } else stopLoading()
         }
       }}
     >

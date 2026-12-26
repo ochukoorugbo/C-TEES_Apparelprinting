@@ -20,6 +20,7 @@
   } from '#lib/data.ts'
   import { go } from '#lib/nav.ts'
   import { recentOrders, rememberOrder, type OrderLookup } from '#lib/recent-orders.ts'
+  import { notifyLoading, stopLoading } from '#lib/toast.svelte.ts'
 
   let lookups = $state<OrderLookup[]>(recentOrders())
   let orders = $state<TrackedOrder[]>([])
@@ -102,6 +103,7 @@
     if (!lookup) return
     paying = method
     payError = ''
+    notifyLoading('Opening the payment page…')
     try {
       const response = await fetch('/api/orders/pay', {
         method: 'POST',
@@ -113,6 +115,7 @@
       window.location.href = result.authorizationUrl
     } catch (err) {
       payError = err instanceof Error ? err.message : 'We couldn’t open the payment page.'
+      stopLoading()
       paying = null
     }
   }
@@ -149,6 +152,9 @@
   const linkedButMissing = $derived(!loading && selectedRef && !selected)
 </script>
 
+<!-- Coming back from Paystack can restore this page as it was left. -->
+<svelte:window onpageshow={(e) => e.persisted && (paying = null)} />
+
 <main class="track-page">
   <section class="page-hero compact">
     <div class="shell">
@@ -160,7 +166,10 @@
 
   <div class="track-shell">
     {#if paymentResult === 'unpaid'}
-      <div class="track-banner">We haven’t received your payment yet. If you’ve made a transfer, give it a few minutes and refresh this page before paying again. Otherwise, you can try again from your order.</div>
+      <div class="track-banner">
+        We haven’t received your payment yet. If you’ve made a transfer, give it a few minutes and refresh this page before paying again. Otherwise, you can try
+        again from your order.
+      </div>
     {/if}
 
     {#if selected}

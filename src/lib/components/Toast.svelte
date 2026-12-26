@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { toast } from '#lib/toast.svelte.ts'
+  import { stopLoading, toast } from '#lib/toast.svelte.ts'
   import Icon from './Icon.svelte'
 
   /**
@@ -22,6 +22,9 @@
     return () => clearTimeout(timer)
   })
 </script>
+
+<!-- Coming back from Paystack can restore a page that was still loading. -->
+<svelte:window onpageshow={(e) => e.persisted && stopLoading()} />
 
 <div class="sr-only" role="status">{toast.current?.text}</div>
 <div bind:this={element} class="toast" class:loading={toast.current?.loading} popover="manual" aria-hidden={!toast.current?.undo}>

@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { enhance } from '$app/forms'
+  import { enhance, type SubmitFunction } from '$app/forms'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
+  import { notifyLoading, stopLoading } from '#lib/toast.svelte.ts'
   import ThemeButton from './ThemeButton.svelte'
 
   const admin = resolve('/admin')
@@ -14,6 +15,14 @@
     const id = page.url.searchParams.get('edit')
     return page.data.products?.some((p: { id: string }) => p.id === id) ? 'Edit' : ''
   })
+
+  const signOut: SubmitFunction = () => {
+    notifyLoading('Signing out…')
+    return async ({ update }) => {
+      await update()
+      stopLoading()
+    }
+  }
 </script>
 
 <header class="site-header admin-bar">
@@ -29,7 +38,7 @@
     <div class="admin-bar-links">
       <a href={resolve('/')}>View shop</a>
       <a href={resolve('/admin/profile')}>Edit profile</a>
-      <form method="POST" action="{admin}?/logout" use:enhance><button type="submit">Sign out</button></form>
+      <form method="POST" action="{admin}?/logout" use:enhance={signOut}><button type="submit">Sign out</button></form>
       <ThemeButton />
     </div>
   </div>

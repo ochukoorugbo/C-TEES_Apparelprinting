@@ -2,7 +2,7 @@
   import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
   import Button from '#lib/components/Button.svelte'
-  import { notify } from '#lib/toast.svelte.ts'
+  import { notify, notifyLoading, stopLoading } from '#lib/toast.svelte.ts'
 
   let { data, form } = $props()
   const values = $derived(form?.profile ?? data.profile)
@@ -17,12 +17,14 @@
       class="contact-form"
       method="POST"
       action="?/save"
-      use:enhance={() => {
+      use:enhance={({ action }) => {
         saving = true
+        notifyLoading(action.search.includes('logout') ? 'Signing out…' : 'Saving your profile…')
         return async ({ result, update }) => {
           await update({ reset: false })
           // Saving goes to the dashboard; signing out, or an expired session, goes to the sign-in page.
           if (result.type === 'redirect' && result.location === resolve('/admin')) notify('Saved. Your profile is updated.')
+          stopLoading()
           saving = false
         }
       }}

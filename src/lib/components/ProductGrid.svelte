@@ -1,7 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { money, type AdminProduct } from '#lib/data.ts'
-  import { notify } from '#lib/toast.svelte.ts'
+  import { notify, notifyLoading, stopLoading } from '#lib/toast.svelte.ts'
   import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import Icon from './Icon.svelte'
@@ -97,10 +97,12 @@
               const { name } = selected
               saving = true
               error = ''
+              notifyLoading(`${formData.get('active') === 'on' ? 'Showing' : 'Hiding'} ${name}…`)
               return async ({ result, update }) => {
                 if (result.type === 'failure' || result.type === 'error') error = "We couldn't change the product. Please try again."
                 else await update({ reset: false, navigate: false })
                 if (result.type === 'success') notify(`Saved. ${name} is ${formData.get('active') === 'on' ? 'showing in' : 'hidden from'} the shop.`)
+                stopLoading()
                 saving = false
               }
             }}
