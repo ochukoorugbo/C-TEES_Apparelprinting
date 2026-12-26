@@ -15,7 +15,7 @@
     type StoredOrder,
   } from '#lib/data.ts'
   import { site } from '#lib/site.ts'
-  import { notify } from '#lib/toast.svelte.ts'
+  import { notify, notifyLoading, stopLoading } from '#lib/toast.svelte.ts'
   import Button from './Button.svelte'
   import Icon from './Icon.svelte'
 
@@ -74,6 +74,7 @@
         const chosen = String(formData.get('date'))
         saving = true
         message = null
+        notifyLoading('Saving the new date…')
         return async ({ result, update }) => {
           if (result.type === 'success') {
             await update({ reset: false, navigate: false })
@@ -82,6 +83,7 @@
             saved(chosen)
           } else if (result.type === 'redirect') await update()
           else message = { ok: false, text: String((result.type === 'failure' && result.data?.message) || 'We couldn’t save the date. Please try again.') }
+          stopLoading()
           saving = false
         }
       }}

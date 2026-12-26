@@ -16,7 +16,7 @@
     type StoredOrder,
   } from '#lib/data.ts'
   import { site } from '#lib/site.ts'
-  import { notify } from '#lib/toast.svelte.ts'
+  import { notify, notifyLoading, stopLoading } from '#lib/toast.svelte.ts'
   import type { SubmitFunction } from '$app/forms'
   import Button from './Button.svelte'
   import Dialog from './Dialog.svelte'
@@ -45,6 +45,7 @@
   const save: SubmitFunction = ({ formData }) => {
     saving = true
     message = null
+    notifyLoading(formData.get('status') === 'Cancelled' ? `Cancelling ${order.reference}…` : `Updating ${order.reference}…`)
     return async ({ result, update }) => {
       if (result.type === 'success') {
         // Stay on this view: the form's address has no ?view=list.
@@ -57,6 +58,7 @@
         notify(message.text)
       } else if (result.type === 'redirect') await update()
       else message = { ok: false, text: String((result.type === 'failure' && result.data?.message) || 'We couldn’t update the order. Please try again.') }
+      stopLoading()
       confirming = null
       saving = false
     }

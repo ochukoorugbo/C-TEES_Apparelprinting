@@ -2,7 +2,7 @@
   import { enhance } from '$app/forms'
   import { beforeNavigate, goto } from '$app/navigation'
   import { colourMissingPhoto, maxProductImageBytes, maxProductUploadBytes, money, printMethods, productImageTypes, type AdminProduct } from '#lib/data.ts'
-  import { notify } from '#lib/toast.svelte.ts'
+  import { notify, notifyLoading, stopLoading } from '#lib/toast.svelte.ts'
   import { photoColour } from '#lib/photo-colour.ts'
   import { onDestroy, tick } from 'svelte'
   import Button from './Button.svelte'
@@ -137,6 +137,7 @@
     if (needsPhoto) error = `Add a photo of ${needsPhoto.name.trim()}.`
     if (error) return cancel()
     saving = true
+    notifyLoading(product ? `Saving ${name.trim()}…` : `Adding ${name.trim()}…`)
     // Upload only the part of the photo inside the frame, as positioned by the admin.
     if (picked && cropper) {
       try {
@@ -144,6 +145,7 @@
       } catch (e) {
         error = e instanceof Error ? e.message : 'The photo could not be prepared.'
         saving = false
+        stopLoading()
         cancel()
         return
       }
@@ -153,6 +155,7 @@
     if (bytes > maxProductUploadBytes) {
       error = 'That’s too many new photos to save at once. Remove a few, save, then add the rest.'
       saving = false
+      stopLoading()
       return cancel()
     }
     return async ({ result, update }) => {
@@ -164,6 +167,7 @@
       } else if (result.type === 'failure') error = String(result.data?.productError ?? 'Please check the form and try again.')
       else if (result.type === 'error') error = "We couldn't save the product. Please try again."
       else await update()
+      stopLoading()
       saving = false
     }
   }}
